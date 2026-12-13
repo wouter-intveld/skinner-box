@@ -1,19 +1,21 @@
 <script lang="ts">
+  import LootTable from "./LootTable.svelte";
+  import Money from "./Money.svelte";
   import Pin from "./Pin.svelte";
   import { TOP_SOURCES } from "./Pin.svelte";
   import Workspace from "./Workspace.svelte";
   import ZoneMap from "./ZoneMap.svelte";
   import { describeSource, formatOdds } from "./format";
   import type { PriceBook } from "./prices";
-  import { sourceValuer } from "./scoring";
-  import { targetZones, type TargetSort } from "./target";
+  import { itemYields, sourceLoot, sourceValuer } from "./scoring";
+  import { mobZones, targetZones, type Target, type TargetSort } from "./target";
   import { UNKNOWN_ICON, wowheadUrl } from "./urls";
-  import { QUALITY_COLORS, sourceKey, type World } from "./world";
+  import { QUALITY_COLORS, sourceKey, type Mob, type World } from "./world";
 
   let {
     world,
     book,
-    item,
+    target,
     sort = $bindable(),
     includeMobs = $bindable(),
     actionsPerHour,
@@ -21,7 +23,7 @@
   }: {
     world: World;
     book: PriceBook;
-    item: number;
+    target: Target;
     sort: TargetSort;
     includeMobs: boolean;
     actionsPerHour: number;
@@ -31,12 +33,21 @@
   let selectedZone: number | undefined = $state();
   let highlight: string | undefined = $state();
 
-  const info = $derived(world.items[item]);
-  const zones = $derived(targetZones(world, item, sort, includeMobs));
+  const SHOWN_DROPS = 12;
+  const item = $derived(target.kind === "item" ? world.items[target.id] : undefined);
+  const mob = $derived(
+    target.kind === "mob" ? world.sources.find((s): s is Mob => s.kind === "mob" && s.id === target.id) : undefined,
+  );
+  const zones = $derived(
+    target.kind === "item" ? targetZones(world, target.id, sort, includeMobs) : mobZones(world, target.id),
+  );
   const detail = $derived(zones.find((z) => z.zone.id === selectedZone) ?? zones[0]);
   const value = $derived(sourceValuer(world, book.prices));
   const shares = $derived(
     (detail?.sources ?? []).map(({ source, spawns }) => ({ source, spawns, perAction: value(source) })),
+  );
+  const mobDrops = $derived(
+    mob ? itemYields(new Map(sourceLoot(mob, world)), world, book.prices, actionsPerHour).slice(0, SHOWN_DROPS) : [],
   );
   const ranks = $derived(new Map((detail?.sources ?? []).slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
 
@@ -49,27 +60,39 @@
 <article class="target">
   <div class="head">
     <div class="title">
-      <img src={book.icons.get(item) ?? UNKNOWN_ICON} alt="" />
-      <div>
-        <span class="label">Target farm</span>
-        <h2 style:color={QUALITY_COLORS[info.quality]}>{info.name}</h2>
-      </div>
+      {#if mob}
+        <span class="mob-pin"><Pin source={mob} /></span>
+        <div>
+          <span class="label">Target farm · mob · {describeSource(mob)}</span>
+          <h2 style:color={mob.hostile ? "#ff6060" : "#ffd100"}>{mob.name}</h2>
+        </div>
+      {:else if item}
+        <img src={book.icons.get(target.id) ?? UNKNOWN_ICON} alt="" />
+        <div>
+          <span class="label">Target farm</span>
+          <h2 style:color={QUALITY_COLORS[item.quality]}>{item.name}</h2>
+        </div>
+      {/if}
     </div>
     <div class="actions">
-      <div class="toggle" role="radiogroup" aria-label="Rank zones by">
-        <button role="radio" aria-checked={sort === "spawns"} class:on={sort === "spawns"} onclick={() => (sort = "spawns")}>Most spawns</button>
-        <button role="radio" aria-checked={sort === "rate"} class:on={sort === "rate"} onclick={() => (sort = "rate")}>Most per hour</button>
-      </div>
-      <label class="mobs"><input type="checkbox" bind:checked={includeMobs} /> Include mobs</label>
+      {#if target.kind === "item"}
+        <div class="toggle" role="radiogroup" aria-label="Rank zones by">
+          <button role="radio" aria-checked={sort === "spawns"} class:on={sort === "spawns"} onclick={() => (sort = "spawns")}>Most spawns</button>
+          <button role="radio" aria-checked={sort === "rate"} class:on={sort === "rate"} onclick={() => (sort = "rate")}>Most per hour</button>
+        </div>
+        <label class="mobs"><input type="checkbox" bind:checked={includeMobs} /> Include mobs</label>
+      {/if}
       <button class="clear" onclick={onclear}>✕ Back to zones</button>
     </div>
   </div>
 
   {#if !detail}
     <p class="empty">
-      {includeMobs
-        ? "Nothing in the open world drops or yields this item."
-        : "No herb or ore node yields this item. Turn on “Include mobs” to see mob drops."}
+      {target.kind === "mob"
+        ? "No open-world spawns are known for this mob."
+        : includeMobs
+          ? "Nothing in the open world drops or yields this item."
+          : "No herb or ore node yields this item. Turn on “Include mobs” to see mob drops."}
     </p>
   {:else}
     <Workspace>
@@ -82,30 +105,42 @@
                 <span class="rank">{i + 1}</span>
                 <span class="zone">
                   <strong>{z.zone.name}</strong>
-                  <small>{z.sources.slice(0, 3).map((s) => s.source.name).join(", ")}{z.sources.length > 3 ? ` +${z.sources.length - 3}` : ""}</small>
+                  {#if target.kind === "item"}
+                    <small>{z.sources.slice(0, 3).map((s) => s.source.name).join(", ")}{z.sources.length > 3 ? ` +${z.sources.length - 3}` : ""}</small>
+                  {/if}
                 </span>
                 <span class="num"><strong>{z.spawns}</strong><small>spawns</small></span>
-                <span class="num"><strong>{perHour(z.perAction)}</strong><small>/h</small></span>
+                {#if target.kind === "item"}
+                  <span class="num"><strong>{perHour(z.perAction)}</strong><small>/h</small></span>
+                {/if}
               </button>
             </li>
           {/each}
         </ol>
+        {#if mob}
+          <h3 class="drops-head">
+            Drops at {actionsPerHour} kills/hour <span>Per kill <Money copper={value(mob)} /></span>
+          </h3>
+          <LootTable items={mobDrops} icons={book.icons} />
+        {/if}
       {/snippet}
       {#snippet map()}
         <ZoneMap zone={detail.zone.id} sources={shares} {ranks} bind:highlight />
-        <h3>{detail.zone.name} · sources</h3>
-        <ul class="sources">
-          {#each detail.sources as s (sourceKey(s.source))}
-            {@const key = sourceKey(s.source)}
-            <li class:lit={highlight === key} onmouseenter={() => (highlight = key)} onmouseleave={() => (highlight = undefined)}>
-              <span class="swatch" class:node={s.source.kind !== "mob"}><Pin source={s.source} rank={ranks.get(key)} /></span>
-              <a href={wowheadUrl(s.source.kind === "mob" ? "npc" : "object", s.source.id)} target="_blank" rel="noreferrer">{s.source.name}</a>
-              <span class="meta">{describeSource(s.source)}</span>
-              <span class="meta">{s.spawns} spawns</span>
-              <span class="odds">{formatOdds(s.perAction)}</span>
-            </li>
-          {/each}
-        </ul>
+        {#if !mob}
+          <h3>{detail.zone.name} · sources</h3>
+          <ul class="sources">
+            {#each detail.sources as s (sourceKey(s.source))}
+              {@const key = sourceKey(s.source)}
+              <li class:lit={highlight === key} onmouseenter={() => (highlight = key)} onmouseleave={() => (highlight = undefined)}>
+                <span class="swatch" class:node={s.source.kind !== "mob"}><Pin source={s.source} rank={ranks.get(key)} /></span>
+                <a href={wowheadUrl(s.source.kind === "mob" ? "npc" : "object", s.source.id)} target="_blank" rel="noreferrer">{s.source.name}</a>
+                <span class="meta">{describeSource(s.source)}</span>
+                <span class="meta">{s.spawns} spawns</span>
+                <span class="odds">{formatOdds(s.perAction)}</span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
       {/snippet}
     </Workspace>
   {/if}
@@ -130,6 +165,25 @@
     display: flex;
     align-items: center;
     gap: 0.8rem;
+  }
+  .mob-pin {
+    display: block;
+    width: 34px;
+    height: 34px;
+    margin: 3px;
+  }
+  .drops-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .drops-head span {
+    display: flex;
+    gap: 0.4rem;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--text);
+    font-size: 0.85rem;
   }
   .title img {
     width: 40px;

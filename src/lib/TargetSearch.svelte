@@ -1,15 +1,38 @@
 <script lang="ts">
+  import Pin from "./Pin.svelte";
+  import { describeSource } from "./format";
+  import type { Target } from "./target";
   import { UNKNOWN_ICON } from "./urls";
-  import { QUALITY_COLORS, type World } from "./world";
+  import { QUALITY_COLORS, type Mob, type World } from "./world";
 
-  let { world, icons, onselect }: { world: World; icons: Map<number, string>; onselect: (item: number) => void } = $props();
+  let { world, icons, onselect }: { world: World; icons: Map<number, string>; onselect: (target: Target) => void } = $props();
+
+  type Entry =
+    | { target: Target & { kind: "item" }; name: string; lower: string; color: string }
+    | { target: Target & { kind: "mob" }; name: string; lower: string; color: string; mob: Mob };
 
   const MAX_RESULTS = 8;
   let query = $state("");
   let active = $state(0);
   let open = $state(false);
 
-  const catalog = $derived(Object.entries(world.items).map(([id, item]) => ({ id: Number(id), item, lower: item.name.toLowerCase() })));
+  const catalog: Entry[] = $derived([
+    ...Object.entries(world.items).map(([id, item]) => ({
+      target: { kind: "item" as const, id: Number(id) },
+      name: item.name,
+      lower: item.name.toLowerCase(),
+      color: QUALITY_COLORS[item.quality],
+    })),
+    ...world.sources
+      .filter((s): s is Mob => s.kind === "mob")
+      .map((mob) => ({
+        target: { kind: "mob" as const, id: mob.id },
+        name: mob.name,
+        lower: mob.name.toLowerCase(),
+        color: mob.hostile ? "#ff6060" : "#ffd100",
+        mob,
+      })),
+  ]);
   const results = $derived.by(() => {
     const q = query.trim().toLowerCase();
     if (q.length < 2) return [];
@@ -19,8 +42,8 @@
       .slice(0, MAX_RESULTS);
   });
 
-  function choose(id: number) {
-    onselect(id);
+  function choose(entry: Entry) {
+    onselect(entry.target);
     query = "";
     open = false;
   }
@@ -28,7 +51,7 @@
   function onkeydown(e: KeyboardEvent) {
     if (e.key === "ArrowDown") active = Math.min(active + 1, results.length - 1);
     else if (e.key === "ArrowUp") active = Math.max(active - 1, 0);
-    else if (e.key === "Enter" && results[active]) choose(results[active].id);
+    else if (e.key === "Enter" && results[active]) choose(results[active]);
     else if (e.key === "Escape") open = false;
     else return;
     e.preventDefault();
@@ -38,7 +61,7 @@
 <div class="search">
   <input
     type="search"
-    placeholder="Target farm: search an item…"
+    placeholder="Target farm: search an item or mob…"
     bind:value={query}
     oninput={() => {
       open = true;
@@ -49,22 +72,26 @@
     {onkeydown}
     role="combobox"
     aria-expanded={open && results.length > 0}
-    aria-controls="item-results"
+    aria-controls="target-results"
     aria-autocomplete="list"
   />
   {#if open && results.length}
-    <ul id="item-results" role="listbox">
-      {#each results as r, i (r.id)}
+    <ul id="target-results" role="listbox">
+      {#each results as r, i (`${r.target.kind}:${r.target.id}`)}
         <li role="option" aria-selected={i === active}>
           <button
             class:active={i === active}
             onmousedown={(e) => e.preventDefault()}
-            onclick={() => choose(r.id)}
+            onclick={() => choose(r)}
             onmouseenter={() => (active = i)}
-            style:color={QUALITY_COLORS[r.item.quality]}
           >
-            <img src={icons.get(r.id) ?? UNKNOWN_ICON} alt="" />
-            {r.item.name}
+            {#if "mob" in r}
+              <span class="pin"><Pin source={r.mob} /></span>
+            {:else}
+              <img src={icons.get(r.target.id) ?? UNKNOWN_ICON} alt="" />
+            {/if}
+            <span class="name" style:color={r.color}>{r.name}</span>
+            <span class="kind">{"mob" in r ? `Mob · ${describeSource(r.mob)}` : "Item"}</span>
           </button>
         </li>
       {/each}
@@ -75,7 +102,7 @@
 <style>
   .search {
     position: relative;
-    min-width: 16rem;
+    min-width: 18rem;
   }
   input {
     width: 100%;
@@ -121,5 +148,19 @@
     height: 20px;
     border-radius: 4px;
     border: 1px solid #000;
+  }
+  .pin {
+    display: block;
+    width: 14px;
+    height: 14px;
+    margin: 0 3px;
+  }
+  .name {
+    flex: 1;
+  }
+  .kind {
+    color: var(--muted);
+    font-size: 0.75rem;
+    white-space: nowrap;
   }
 </style>

@@ -6,6 +6,11 @@ const CACHE_MS = 15 * 60 * 1000;
 const FETCHED_AT = "x-fetched-at";
 
 export const RULESETS: Record<number, string> = { 1: "PvP", 2: "Normal", 3: "Hardcore", 4: "Roleplay", 5: "RP-PvP" };
+const RULESET_ORDER = [2, 1, 4, 5, 3];
+const INFERRED_RULESETS = new Set([4, 5]);
+const REGIONS: Record<string, string> = { eu: "Europe", us: "Americas & Oceania" };
+const FACTIONS: Record<Market["faction"], string> = { alliance: "Alliance", horde: "Horde", neutral: "Blackwater" };
+const ALL_HOUSES = "all";
 
 export interface Market {
   key: string;
@@ -13,7 +18,13 @@ export interface Market {
   grp: number;
   faction: "alliance" | "horde" | "neutral";
   listings: number | null;
+  sold: number | null;
   snapshot: number | null;
+}
+
+export interface MarketGroup {
+  label: string;
+  options: { key: string; label: string }[];
 }
 
 export interface PriceBook {
@@ -35,8 +46,64 @@ export async function fetchMarkets(): Promise<Market[]> {
   return body.houses.filter((h) => h.listings);
 }
 
-export async function fetchPrices(key: string): Promise<PriceBook> {
-  return toPriceBook(await fetchOverview(key));
+export const isAllHouses = (key: string) => key.startsWith(`${ALL_HOUSES}-`);
+
+/** The tk.gg market keys behind a selector key: one house, or every house of a Forever world. */
+export function houseKeys(key: string, markets: Market[]): string[] {
+  if (!isAllHouses(key)) return [key];
+  const [, region, grp] = key.split("-");
+  return markets.filter((m) => m.region === region && m.grp === Number(grp)).map((m) => m.key);
+}
+
+export function marketGroups(markets: Market[]): MarketGroup[] {
+  const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+  const option = (key: string, region: string, ruleset: number, house: string, sold: number) => ({
+    key,
+    label: `${region.toUpperCase()} ${RULESETS[ruleset]}${INFERRED_RULESETS.has(ruleset) ? " (inferred)" : ""} · ${house} · ${compact.format(sold)} sold/24h`,
+  });
+  return Object.entries(REGIONS).flatMap(([region, label]) => {
+    const inRegion = markets.filter((m) => m.region === region);
+    if (inRegion.length === 0) return [];
+    const options = RULESET_ORDER.flatMap((grp) => {
+      const houses = inRegion.filter((m) => m.grp === grp);
+      if (houses.length === 0) return [];
+      const sold = (m: Market) => m.sold ?? 0;
+      return [
+        option(`${ALL_HOUSES}-${region}-${grp}`, region, grp, "All houses", houses.reduce((sum, m) => sum + sold(m), 0)),
+        ...houses.map((m) => option(m.key, region, grp, FACTIONS[m.faction], sold(m))),
+      ];
+    });
+    return [{ label: `${label} · WoW Forever`, options }];
+  });
+}
+
+export async function fetchPrices(keys: string[]): Promise<PriceBook> {
+  return mergePriceBooks(await Promise.all(keys.map(async (key) => toPriceBook(await fetchOverview(key)))));
+}
+
+// Houses of one world compete for the same buyers, so volumes add up, the
+// average sale price is weighted by volume and the cheapest listing sets the ask.
+export function mergePriceBooks(books: PriceBook[]): PriceBook {
+  if (books.length === 1) return books[0];
+  const totals = new Map<number, { ask: number; vol24: number; value24: number }>();
+  for (const book of books) {
+    for (const [id, p] of book.prices) {
+      const t = totals.get(id) ?? { ask: Infinity, vol24: 0, value24: 0 };
+      t.ask = Math.min(t.ask, p.ask);
+      t.vol24 += p.vol24;
+      t.value24 += p.sold24 * p.vol24;
+      totals.set(id, t);
+    }
+  }
+  const prices = new Map<number, MarketPrice>();
+  for (const [id, t] of totals) {
+    prices.set(id, { ask: t.ask, vol24: t.vol24, sold24: t.vol24 > 0 ? Math.round(t.value24 / t.vol24) : 0 });
+  }
+  return {
+    snapshot: Math.min(...books.map((b) => b.snapshot)),
+    prices,
+    icons: new Map(books.flatMap((b) => [...b.icons])),
+  };
 }
 
 async function fetchOverview(key: string): Promise<Overview> {

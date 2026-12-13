@@ -1,17 +1,17 @@
 <script lang="ts">
-  import ItemSearch from "./lib/ItemSearch.svelte";
   import LootTable from "./lib/LootTable.svelte";
   import Money from "./lib/Money.svelte";
   import { TOP_SOURCES } from "./lib/Pin.svelte";
   import SourceList from "./lib/SourceList.svelte";
+  import TargetSearch from "./lib/TargetSearch.svelte";
   import TargetView from "./lib/TargetView.svelte";
   import Tooltip from "./lib/Tooltip.svelte";
   import Workspace from "./lib/Workspace.svelte";
   import ZoneGrid from "./lib/ZoneGrid.svelte";
   import ZoneMap from "./lib/ZoneMap.svelte";
   import { errorText } from "./lib/errors";
-  import { fetchMarkets, fetchPrices, RULESETS, type Market, type PriceBook } from "./lib/prices";
-  import { priceZones, zoneItems, zoneYields, type ZoneResult } from "./lib/scoring";
+  import { fetchMarkets, fetchPrices, houseKeys, isAllHouses, marketGroups, type Market, type PriceBook } from "./lib/prices";
+  import { itemYields, priceZones, zoneYields, type ZoneResult } from "./lib/scoring";
   import { prefs, savePrefs } from "./lib/settings.svelte";
   import { sourceKey, type SourceKind, type World } from "./lib/world";
 
@@ -51,9 +51,11 @@
 
   $effect(() => {
     const key = prefs.marketKey;
+    const keys = isAllHouses(key) ? houseKeys(key, markets) : [key];
+    if (keys.length === 0) return;
     const request = ++priceRequest;
     loading = true;
-    fetchPrices(key)
+    fetchPrices(keys)
       .then((b) => {
         if (request !== priceRequest) return;
         book = b;
@@ -84,14 +86,13 @@
   const detail = $derived(ranked.find((z) => z.zone.id === selectedZone) ?? ranked[0]);
   const detailItems = $derived(
     detail && world && book
-      ? zoneItems(detail.yield, world, book.prices, settings.actionsPerHour).slice(0, SHOWN_ITEMS)
+      ? itemYields(detail.yield.unitsPerAction, world, book.prices, settings.actionsPerHour).slice(0, SHOWN_ITEMS)
       : [],
   );
   const ranks = $derived(new Map((detail?.sources ?? []).slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
   const verb = $derived(KINDS.find((k) => k.kind === settings.kind)!.verb);
 
-  const label = (m: Market) =>
-    `${m.region.toUpperCase()} ${RULESETS[m.grp]} · ${m.faction === "neutral" ? "Blackwater" : m.faction[0].toUpperCase() + m.faction.slice(1)}`;
+  const groups = $derived(marketGroups(markets));
   const age = (t: number) => `${Math.max(0, Math.round((Date.now() - t) / 60000))} min ago`;
 </script>
 
@@ -104,13 +105,17 @@
     </div>
   </div>
   {#if world && book}
-    <ItemSearch {world} icons={book.icons} onselect={(item) => (prefs.target = item)} />
+    <TargetSearch {world} icons={book.icons} onselect={(target) => (prefs.target = target)} />
   {/if}
   <label class="market">
     <span>Auction house</span>
     <select bind:value={prefs.marketKey}>
-      {#each markets as m (m.key)}
-        <option value={m.key}>{label(m)}</option>
+      {#each groups as group (group.label)}
+        <optgroup label={group.label}>
+          {#each group.options as option (option.key)}
+            <option value={option.key}>{option.label}</option>
+          {/each}
+        </optgroup>
       {/each}
     </select>
     {#if book}<small>{loading ? "refreshing…" : `snapshot ${age(book.snapshot)}`}</small>{/if}
@@ -157,7 +162,7 @@
     <TargetView
       {world}
       {book}
-      item={prefs.target}
+      target={prefs.target}
       bind:sort={prefs.targetSort}
       bind:includeMobs={prefs.targetMobs}
       actionsPerHour={settings.actionsPerHour}

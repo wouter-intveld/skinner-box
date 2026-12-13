@@ -17,6 +17,20 @@ export interface TargetZone {
 
 export type TargetSort = "spawns" | "rate";
 
+export type Target = { kind: "item"; id: number } | { kind: "mob"; id: number };
+
+export function mobZones(world: World, mobId: number): TargetZone[] {
+  const mob = world.sources.find((s) => s.kind === "mob" && s.id === mobId);
+  if (!mob) return [];
+  const zoneById = new Map(world.zones.map((z) => [z.id, z]));
+  return mob.zones
+    .flatMap(([id, spawns]) => {
+      const zone = zoneById.get(id);
+      return zone ? [{ zone, spawns, perAction: 1, sources: [{ source: mob, spawns, perAction: 1 }] }] : [];
+    })
+    .sort((a, b) => b.spawns - a.spawns);
+}
+
 function expectedCount(source: Source, item: number, tables: Map<number, number>): number {
   let n = source.loot.find(([id]) => id === item)?.[1] ?? 0;
   for (const [table, rolls] of source.refs) n += rolls * (tables.get(table) ?? 0);

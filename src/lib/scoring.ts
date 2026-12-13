@@ -24,6 +24,8 @@ export interface ItemYield {
   item: Item;
   perHour: number;
   sold: number;
+  /** Price per unit sold on the AH after the cut, or the vendor price when it is vendored. */
+  each: number;
   goldPerHour: number;
 }
 
@@ -63,9 +65,9 @@ export function eligible(source: Source, f: Filter): boolean {
 // vendor price: flooding the AH does not turn into gold.
 export function itemGoldPerHour(item: Item, perHour: number, price: MarketPrice | undefined) {
   const net = auctionNet(item, price);
-  if (!price || net <= item.vendor) return { sold: 0, goldPerHour: perHour * item.vendor };
+  if (!price || net <= item.vendor) return { sold: 0, each: item.vendor, goldPerHour: perHour * item.vendor };
   const sold = Math.min(perHour, price.vol24 / 24);
-  return { sold, goldPerHour: sold * net + (perHour - sold) * item.vendor };
+  return { sold, each: net, goldPerHour: sold * net + (perHour - sold) * item.vendor };
 }
 
 // The cheapest listing overstates value when cheap units just sold out and only
@@ -164,14 +166,14 @@ export function priceZones(
   return results.sort((a, b) => b.goldPerHour - a.goldPerHour);
 }
 
-export function zoneItems(
-  y: ZoneYield,
+export function itemYields(
+  unitsPerAction: Map<number, number>,
   world: World,
   prices: Map<number, MarketPrice>,
   actionsPerHour: number,
 ): ItemYield[] {
   const items: ItemYield[] = [];
-  for (const [id, perAction] of y.unitsPerAction) {
+  for (const [id, perAction] of unitsPerAction) {
     const item = world.items[id];
     const perHour = perAction * actionsPerHour;
     items.push({ id, item, perHour, ...itemGoldPerHour(item, perHour, prices.get(id)) });

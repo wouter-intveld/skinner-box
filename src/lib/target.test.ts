@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { targetZones } from "./target";
+import { mobZones, targetZones } from "./target";
 import type { Item, Source, World } from "./world";
 
 const ITEM = 100;
@@ -40,6 +40,15 @@ test("ranks zones by spawns that can yield the item, ignoring sources that canno
   expect(crowded.sources.map((s) => s.source.id)).toEqual([1]);
   expect(lucky.perAction).toBeCloseTo(0.5);
   expect(empty.sources.map((s) => s.source.kind)).toEqual(["herb"]);
+});
+
+test("ranks a mob's zones by its spawns there", () => {
+  const zones = mobZones(world, 3);
+  expect(zones.map((z) => [z.zone.name, z.spawns])).toEqual([
+    ["Crowded", 10],
+    ["Empty", 7],
+  ]);
+  expect(mobZones(world, 4)).toEqual([]);
 });
 
 test("leaves out mobs unless asked to include them", () => {

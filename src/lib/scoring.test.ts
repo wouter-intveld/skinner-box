@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AH_CUT, itemGoldPerHour, rankZones, unitValue, zoneItems, type MarketPrice, type Settings } from "./scoring";
+import { AH_CUT, itemGoldPerHour, itemYields, rankZones, unitValue, type MarketPrice, type Settings } from "./scoring";
 import type { Item, World } from "./world";
 
 const item = (vendor: number, soulbound = false): Item => ({
@@ -28,12 +28,13 @@ const item = (vendor: number, soulbound = false): Item => ({
 test("sells on the AH up to what the market absorbs, vendors the rest", () => {
   const r = itemGoldPerHour(item(10), 5, { ask: 1000, sold24: 1000, vol24: 48 });
   expect(r.sold).toBe(2);
+  expect(r.each).toBeCloseTo(1000 * (1 - AH_CUT));
   expect(r.goldPerHour).toBeCloseTo(2 * 1000 * (1 - AH_CUT) + 3 * 10);
 });
 
 test("soulbound items and items cheaper on the AH than at a vendor are vendored", () => {
   expect(itemGoldPerHour(item(10, true), 1, { ask: 1000, sold24: 1000, vol24: 999 }).goldPerHour).toBe(10);
-  expect(itemGoldPerHour(item(100), 1, { ask: 50, sold24: 50, vol24: 999 }).goldPerHour).toBe(100);
+  expect(itemGoldPerHour(item(100), 1, { ask: 50, sold24: 50, vol24: 999 })).toEqual({ sold: 0, each: 100, goldPerHour: 100 });
 });
 
 test("a sold-out market is valued at what buyers paid, not the overpriced listings left", () => {
@@ -75,7 +76,7 @@ test("shared loot tables count with their expected rolls in zones and per kill",
     sources: [{ ...world.sources[0], loot: [], refs: [[7, 0.5]] }],
   };
   const [zone] = rankZones(shared, prices, settings);
-  expect(zoneItems(zone.yield, shared, prices, settings.actionsPerHour)[0].perHour).toBeCloseTo(60);
+  expect(itemYields(zone.yield.unitsPerAction, shared, prices, settings.actionsPerHour)[0].perHour).toBeCloseTo(60);
   expect(zone.goldPerHour).toBeCloseTo(60 * 100 * (1 - AH_CUT));
   expect(zone.sources[0].perAction).toBeCloseTo(100 * (1 - AH_CUT));
 });

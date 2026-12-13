@@ -11,7 +11,14 @@
 </script>
 
 <table>
-  <thead><tr><th>Item</th><th>Per h</th><th>AH/h</th><th>Value/h</th></tr></thead>
+  <thead>
+  <tr>
+    <th>Item</th>
+    <th>Per h</th>
+    <th title="AH price after the 5% cut; dimmed prices are vendor prices">Each</th>
+    <th>Value/h</th>
+  </tr>
+</thead>
   <tbody>
     {#each items as it (it.id)}
       <tr>
@@ -31,7 +38,15 @@
           </a>
         </td>
         <td class="num">{rate(it.perHour)}</td>
-        <td class="num" class:muted={it.sold < it.perHour}>{it.sold > 0 ? rate(it.sold) : "vendor"}</td>
+        <td
+          class="num"
+          class:muted={it.sold === 0}
+          title={it.sold === 0
+            ? "Vendor price"
+            : `AH price after cut; ${rate(it.sold)} of ${rate(it.perHour)} per hour sell on the AH`}
+        >
+          <Money copper={it.each} />
+        </td>
         <td class="num"><Money copper={it.goldPerHour} /></td>
       </tr>
     {/each}
