@@ -38,8 +38,12 @@
   const mob = $derived(
     target.kind === "mob" ? world.sources.find((s): s is Mob => s.kind === "mob" && s.id === target.id) : undefined,
   );
+  // Mobs are opt-in only for items herb or ore nodes also yield; anything else only drops from mobs.
+  const fromNodes = $derived(target.kind === "item" && targetZones(world, target.id, sort, false).length > 0);
   const zones = $derived(
-    target.kind === "item" ? targetZones(world, target.id, sort, includeMobs) : mobZones(world, target.id),
+    target.kind === "item"
+      ? targetZones(world, target.id, sort, includeMobs || !fromNodes)
+      : mobZones(world, target.id),
   );
   const detail = $derived(zones.find((z) => z.zone.id === selectedZone) ?? zones[0]);
   const value = $derived(sourceValuer(world, book.prices));
@@ -80,7 +84,9 @@
           <button role="radio" aria-checked={sort === "spawns"} class:on={sort === "spawns"} onclick={() => (sort = "spawns")}>Most spawns</button>
           <button role="radio" aria-checked={sort === "rate"} class:on={sort === "rate"} onclick={() => (sort = "rate")}>Most per hour</button>
         </div>
-        <label class="mobs"><input type="checkbox" bind:checked={includeMobs} /> Include mobs</label>
+        {#if fromNodes}
+          <label class="mobs"><input type="checkbox" bind:checked={includeMobs} /> Include mobs</label>
+        {/if}
       {/if}
       <button class="clear" onclick={onclear}>✕ Back to zones</button>
     </div>
@@ -90,9 +96,7 @@
     <p class="empty">
       {target.kind === "mob"
         ? "No open-world spawns are known for this mob."
-        : includeMobs
-          ? "Nothing in the open world drops or yields this item."
-          : "No herb or ore node yields this item. Turn on “Include mobs” to see mob drops."}
+        : "Nothing in the open world drops or yields this item."}
     </p>
   {:else}
     <Workspace>
