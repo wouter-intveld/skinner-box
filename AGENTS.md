@@ -1,0 +1,34 @@
+# Skinner Box: agent guide
+
+Static Svelte 5 + TypeScript app (Vite, Bun) that ranks WoW Forever farming zones by gold per hour. Scripts are in `package.json`; data sources and scoring rules are in `README.md`.
+
+## How data flows
+
+1. `scripts/build-data.ts` turns cmangos classic-db, pfQuest and `data/sources/*.csv` (Blizzard tables from wago.tools) into `public/data/world.json` at build time.
+2. The browser loads `world.json` once and fetches live prices from tk.gg per auction house.
+3. `src/lib/scoring.ts` and `src/lib/target.ts` combine both. Components only render what these modules return.
+
+## Rules
+
+- Use Bun for everything (`bun install`, `bun test`, `bun run <script>`); there is no npm or Node setup.
+- Keep logic in plain `src/lib/*.ts` modules with a `*.test.ts` beside them. Tests build a small synthetic world, not the real `world.json`.
+- `world.json` is generated and gitignored. Change its shape in `scripts/build-data.ts` and the shared types in `src/lib/world.ts` together, then run `bun run data`. `predev` and `prebuild` only generate the file when it is missing, so they do not pick up script changes.
+- `bun run data` reuses downloads in `$TMPDIR/skinner-box` forever. Delete that directory to fetch fresh sources.
+- Read tk.gg fields by name through the response's `f` array, as `toPriceBook` does, never by position. All prices and coin are in copper.
+- A tk.gg market key such as `eu-2-111` names one faction house; the `grp` field is the ruleset. Houses of one world are merged by `mergePriceBooks`.
+- The Cache API exists only in secure contexts. `fetchOverview` falls back to a plain fetch, so the app still works over plain HTTP on a LAN address. Keep that path working.
+- Saved preferences live in `localStorage` under `settings` (`src/lib/settings.svelte.ts`). Give every new field a default for older saved data, the way `savedTarget` migrates the old numeric target.
+- Map coordinates are percentages of the zone map image. Images and links come from Wowhead (`src/lib/urls.ts`), with item, NPC and object links on `/forever/`.
+- When a change alters how value is scored, update the "Scoring" section of `README.md` in the same change.
+- Commit only the game data already in `data/sources/`. Everything else is downloaded at build time, because Blizzard content may only be used non-commercially (see `README.md`).
+- The Docker image (`Dockerfile`, `nginx.conf`) builds the data and serves `dist/` with nginx. Keep `gzip_proxied any`: the app usually runs behind a reverse proxy, and `world.json` is about 3 MB uncompressed.
+- Commits follow Conventional Commits with the scopes in use: `app`, `data`, `prices`, `docker`.
+
+## Verify
+
+- Every change: `bun run check` reports 0 errors and 0 warnings, and `bun test` passes.
+- UI changes: run `bun run dev`, open the changed view in a browser and look at it, including tooltips and the target farm view when they are affected.
+- Data script changes: run `bun run data` and spot-check one known item, mob or zone in the new `world.json`.
+- Docker changes: `docker compose up -d --build`, then load the app and `/data/world.json` through the published port.
+
+Done when every rule above that the change touches holds, and the matching checks have passed.
