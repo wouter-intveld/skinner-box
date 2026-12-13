@@ -3,7 +3,8 @@
   import Pin from "./Pin.svelte";
   import type { SourceShare } from "./scoring";
   import { wowheadUrl } from "./urls";
-  import { sourceKey, type Source } from "./world";
+  import { describeSource } from "./format";
+  import { sourceKey } from "./world";
 
   let {
     sources,
@@ -12,12 +13,6 @@
   }: { sources: SourceShare[]; ranks: Map<string, number>; highlight: string | undefined } = $props();
 
   const SHOWN = 15;
-
-  function describe(source: Source): string {
-    if (source.kind !== "mob") return `skill ${source.skill}`;
-    const [min, max] = source.level;
-    return `lvl ${min}${max !== min ? `–${max}` : ""}${source.elite ? " elite" : ""}`;
-  }
 </script>
 
 <ul>
@@ -29,7 +24,7 @@
         <a href={wowheadUrl(s.source.kind === "mob" ? "npc" : "object", s.source.id)} target="_blank" rel="noreferrer">
           {s.source.name}
         </a>
-        <span class="meta">{describe(s.source)} · {s.spawns} spawns</span>
+        <span class="meta">{describeSource(s.source)} · {s.spawns} spawns</span>
       </span>
       <Money copper={s.perAction} />
     </li>

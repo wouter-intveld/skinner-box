@@ -1,9 +1,12 @@
 <script lang="ts">
+  import ItemSearch from "./lib/ItemSearch.svelte";
   import LootTable from "./lib/LootTable.svelte";
   import Money from "./lib/Money.svelte";
   import { TOP_SOURCES } from "./lib/Pin.svelte";
   import SourceList from "./lib/SourceList.svelte";
+  import TargetView from "./lib/TargetView.svelte";
   import Tooltip from "./lib/Tooltip.svelte";
+  import Workspace from "./lib/Workspace.svelte";
   import ZoneGrid from "./lib/ZoneGrid.svelte";
   import ZoneMap from "./lib/ZoneMap.svelte";
   import { errorText } from "./lib/errors";
@@ -100,6 +103,9 @@
       <p>Where to farm in WoW Forever, priced by the live auction house</p>
     </div>
   </div>
+  {#if world && book}
+    <ItemSearch {world} icons={book.icons} onselect={(item) => (prefs.target = item)} />
+  {/if}
   <label class="market">
     <span>Auction house</span>
     <select bind:value={prefs.marketKey}>
@@ -112,6 +118,7 @@
 </header>
 
 <section class="controls">
+  {#if prefs.target === null}
   <div class="tabs" role="tablist">
     {#each KINDS as k (k.kind)}
       <button role="tab" aria-selected={settings.kind === k.kind} class:active={settings.kind === k.kind} onclick={() => (settings.kind = k.kind)}>
@@ -126,8 +133,9 @@
   {:else}
     <label>{settings.kind === "herb" ? "Herbalism" : "Mining"} <input type="number" min="0" max="300" step="5" bind:value={settings.skill} /></label>
   {/if}
+  {/if}
   <label class="rate">
-    {settings.actionsPerHour} {verb}/hour
+    {settings.actionsPerHour} {prefs.target === null ? verb : "kills or nodes"}/hour
     <input type="range" min="5" max="200" step="5" bind:value={settings.actionsPerHour} />
   </label>
 </section>
@@ -144,9 +152,23 @@
   <p class="empty">{world ? "No prices available for this auction house yet." : "Loading world data…"}</p>
 {:else if !book}
   <p class="empty">Loading prices…</p>
+{:else if prefs.target !== null}
+  <main>
+    <TargetView
+      {world}
+      {book}
+      item={prefs.target}
+      bind:sort={prefs.targetSort}
+      bind:includeMobs={prefs.targetMobs}
+      actionsPerHour={settings.actionsPerHour}
+      onclear={() => (prefs.target = null)}
+    />
+  </main>
+  <Tooltip {world} {book} />
 {:else if ranked.length === 0}
   <p class="empty">Nothing to farm with these filters.</p>
 {:else}
+  {@const icons = book.icons}
   <main>
     <ZoneGrid zones={ranked} selected={detail?.zone.id} onselect={(zone) => (selectedZone = zone)} />
 
@@ -162,19 +184,17 @@
           </div>
         </div>
 
-        <div class="workspace">
-          <div class="map-col">
+        <Workspace>
+          {#snippet map()}
             <ZoneMap zone={detail.zone.id} sources={detail.sources} {ranks} bind:highlight />
-          </div>
-          <div class="side">
-            <div class="side-scroll">
-              <h3>Best loot</h3>
-              <LootTable items={detailItems} icons={book.icons} />
-              <h3>{settings.kind === "mob" ? "Mobs" : "Nodes"} here</h3>
-              <SourceList sources={detail.sources} {ranks} bind:highlight />
-            </div>
-          </div>
-        </div>
+          {/snippet}
+          {#snippet side()}
+            <h3>Best loot</h3>
+            <LootTable items={detailItems} {icons} />
+            <h3>{settings.kind === "mob" ? "Mobs" : "Nodes"} here</h3>
+            <SourceList sources={detail.sources} {ranks} bind:highlight />
+          {/snippet}
+        </Workspace>
       </article>
     {/if}
   </main>
@@ -320,28 +340,6 @@
   .stats strong {
     font-size: 1.15rem;
   }
-  .workspace {
-    display: grid;
-    grid-template-columns: minmax(20rem, 1fr) minmax(0, 1.55fr);
-    grid-template-areas: "side map";
-    gap: 1.25rem;
-  }
-  .map-col {
-    grid-area: map;
-  }
-  .side {
-    grid-area: side;
-    position: relative;
-  }
-  .side-scroll {
-    position: absolute;
-    inset: 0;
-    overflow-y: auto;
-    padding-right: 0.4rem;
-  }
-  .side-scroll h3:first-child {
-    margin-top: 0;
-  }
 
   .empty,
   .error {
@@ -366,17 +364,6 @@
     font-size: 0.8rem;
   }
 
-  @media (max-width: 1000px) {
-    .workspace {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: "map" "side";
-    }
-    .side-scroll {
-      position: static;
-      overflow: visible;
-      padding-right: 0;
-    }
-  }
   @media (max-width: 860px) {
     header,
     main,

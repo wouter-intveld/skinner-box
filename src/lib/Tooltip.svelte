@@ -3,6 +3,7 @@
   import type { PriceBook } from "./prices";
   import { fairPrice, sourceLoot, unitValue } from "./scoring";
   import { tooltip } from "./tooltip.svelte";
+  import { formatOdds } from "./format";
   import { UNKNOWN_ICON } from "./urls";
   import { QUALITY_COLORS, type Item, type World } from "./world";
 
@@ -36,7 +37,6 @@
   const itemType = (item: Item) =>
     item.cls === WEAPON_CLASS ? WEAPON[item.sub] : item.cls === ARMOR_CLASS ? ARMOR[item.sub] : undefined;
   const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);
-  const odds = (n: number) => (n >= 1 ? `×${n.toFixed(1)}` : `${(n * 100).toFixed(n < 0.01 ? 2 : 1)}%`);
   const SOURCE_DROPS = 8;
   const LISTING_GAP = 1.25;
 </script>
@@ -110,7 +110,7 @@
               <tr>
                 <td><img src={book.icons.get(d.id) ?? UNKNOWN_ICON} alt="" /></td>
                 <td class="drop-name" style:color={QUALITY_COLORS[d.item.quality]}>{d.item.name}</td>
-                <td class="odds">{odds(d.n)}</td>
+                <td class="odds">{formatOdds(d.n)}</td>
                 <td class="val"><Money copper={d.value} /></td>
               </tr>
             {/each}
