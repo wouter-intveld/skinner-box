@@ -7,7 +7,7 @@ A local web app that ranks WoW Forever zones by gold per hour, for mob farming, 
 You only need Docker; Bun and Node are not required.
 
 ```sh
-git clone <this repository> skinner-box
+git clone https://github.com/wouter-intveld/skinner-box.git
 cd skinner-box
 docker compose up -d --build
 ```
@@ -56,3 +56,9 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 ```sh
 bun test
 ```
+
+## License and disclaimer
+
+Skinner Box is licensed under the GNU General Public License v3.0 or later; see [LICENSE](LICENSE). The loot data it generates comes from [cmangos classic-db](https://github.com/cmangos/classic-db), which is also GPL-3.0.
+
+Skinner Box is a non-commercial fan project and is not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft and its game content are trademarks and copyrights of Blizzard Entertainment. Use the game data for non-commercial purposes only.
