@@ -1,6 +1,6 @@
 import type { MarketPrice } from "./scoring";
 
-const API = "https://auctionhouse.tk.gg/api";
+export const API = "https://auctionhouse.tk.gg/api";
 const CACHE_NAME = "tk-prices";
 const CACHE_MS = 15 * 60 * 1000;
 const FETCHED_AT = "x-fetched-at";
@@ -78,7 +78,8 @@ export function marketGroups(markets: Market[]): MarketGroup[] {
 }
 
 export async function fetchPrices(keys: string[]): Promise<PriceBook> {
-  return mergePriceBooks(await Promise.all(keys.map(async (key) => toPriceBook(await fetchOverview(key)))));
+  const overviews = await Promise.all(keys.map((key) => fetchJson<Overview>(`${API}/m/${key}`, `tk.gg prices for ${key}`)));
+  return mergePriceBooks(overviews.map(toPriceBook));
 }
 
 // Houses of one world compete for the same buyers, so volumes add up, the
@@ -106,21 +107,21 @@ export function mergePriceBooks(books: PriceBook[]): PriceBook {
   };
 }
 
-async function fetchOverview(key: string): Promise<Overview> {
-  const url = `${API}/m/${key}`;
-  if (!("caches" in globalThis)) return (await download(url, key)).json();
+/** Fetches a tk.gg response, kept for 15 minutes in the Cache API where the browser offers it. */
+export async function fetchJson<T>(url: string, what: string): Promise<T> {
+  if (!("caches" in globalThis)) return (await download(url, what)).json();
   const cache = await caches.open(CACHE_NAME);
   const hit = await cache.match(url);
   if (hit && Date.now() - Number(hit.headers.get(FETCHED_AT)) < CACHE_MS) return hit.json();
 
-  const body = await (await download(url, key)).text();
+  const body = await (await download(url, what)).text();
   await cache.put(url, new Response(body, { headers: { "content-type": "application/json", [FETCHED_AT]: String(Date.now()) } }));
   return JSON.parse(body);
 }
 
-async function download(url: string, key: string): Promise<Response> {
+async function download(url: string, what: string): Promise<Response> {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`tk.gg prices for ${key}: HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`${what}: HTTP ${res.status}`);
   return res;
 }
 

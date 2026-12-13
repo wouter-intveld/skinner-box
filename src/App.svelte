@@ -162,6 +162,7 @@
     <TargetView
       {world}
       {book}
+      houses={houseKeys(prefs.marketKey, markets)}
       target={prefs.target}
       bind:sort={prefs.targetSort}
       bind:includeMobs={prefs.targetMobs}

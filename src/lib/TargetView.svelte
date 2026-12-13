@@ -3,6 +3,9 @@
   import Money from "./Money.svelte";
   import Pin from "./Pin.svelte";
   import { TOP_SOURCES } from "./Pin.svelte";
+  import PriceChart from "./PriceChart.svelte";
+  import { errorText } from "./errors";
+  import { fetchHistory, type HistoryRange, type PriceHistory } from "./history";
   import Workspace from "./Workspace.svelte";
   import ZoneMap from "./ZoneMap.svelte";
   import { describeSource, formatOdds } from "./format";
@@ -15,6 +18,7 @@
   let {
     world,
     book,
+    houses,
     target,
     sort = $bindable(),
     includeMobs = $bindable(),
@@ -24,6 +28,7 @@
   }: {
     world: World;
     book: PriceBook;
+    houses: string[];
     target: Target;
     sort: TargetSort;
     includeMobs: boolean;
@@ -36,6 +41,30 @@
   let highlight: string | undefined = $state();
 
   const SHOWN_DROPS = 12;
+  const RANGES: { range: HistoryRange; label: string }[] = [
+    { range: "7d", label: "7d" },
+    { range: "30d", label: "30d" },
+    { range: "all", label: "All" },
+  ];
+
+  let historyRange: HistoryRange = $state("7d");
+  let history: PriceHistory | undefined = $state();
+  let historyError: string | undefined = $state();
+  let historyRequest = 0;
+
+  $effect(() => {
+    if (target.kind !== "item" || houses.length === 0) return;
+    const request = ++historyRequest;
+    history = undefined;
+    historyError = undefined;
+    fetchHistory(houses, target.id, historyRange)
+      .then((h) => {
+        if (request === historyRequest) history = h;
+      })
+      .catch((e) => {
+        if (request === historyRequest) historyError = errorText(e);
+      });
+  });
   const item = $derived(target.kind === "item" ? world.items[target.id] : undefined);
   const mob = $derived(
     target.kind === "mob" ? world.sources.find((s): s is Mob => s.kind === "mob" && s.id === target.id) : undefined,
@@ -123,6 +152,25 @@
             </li>
           {/each}
         </ol>
+        {#if item}
+          <h3 class="drops-head">
+            Price history
+            <span class="toggle small" role="radiogroup" aria-label="Price history range">
+              {#each RANGES as r (r.range)}
+                <button role="radio" aria-checked={historyRange === r.range} class:on={historyRange === r.range} onclick={() => (historyRange = r.range)}>{r.label}</button>
+              {/each}
+            </span>
+          </h3>
+          {#if historyError}
+            <p class="empty">Could not load price history: {historyError}</p>
+          {:else if !history}
+            <p class="empty">Loading price history…</p>
+          {:else if history.points.length < 2}
+            <p class="empty">No price history for this item at this auction house yet.</p>
+          {:else}
+            <PriceChart {history} />
+          {/if}
+        {/if}
         {#if mob}
           <h3 class="drops-head">
             Drops at {actionsPerHour} kills/hour <span>Per kill <Money copper={value(mob)} /></span>
@@ -224,6 +272,13 @@
     border-radius: 7px;
     color: var(--muted);
     font-size: 0.85rem;
+  }
+  .toggle.small {
+    padding: 2px;
+  }
+  .toggle.small button {
+    padding: 0.15rem 0.55rem;
+    font-size: 0.75rem;
   }
   .toggle button.on {
     background: var(--gold);
