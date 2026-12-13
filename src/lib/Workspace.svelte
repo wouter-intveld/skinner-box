@@ -14,7 +14,7 @@
 <style>
   .workspace {
     display: grid;
-    grid-template-columns: minmax(20rem, 1fr) minmax(0, 1.55fr);
+    grid-template-columns: minmax(20rem, 30rem) minmax(0, 1fr);
     grid-template-areas: "side map";
     gap: 1.25rem;
   }
