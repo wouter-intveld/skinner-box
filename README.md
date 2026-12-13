@@ -1,0 +1,38 @@
+# Skinner Box
+
+A local web app that ranks WoW Forever zones by gold per hour, for mob farming, herbalism and mining. It combines live auction house prices with Classic loot and spawn data.
+
+## Run
+
+```sh
+bun install
+bun run dev
+```
+
+The first `dev` or `build` generates `public/data/world.json` (about 4 MB). Run `bun run data` to regenerate it.
+
+## Data sources
+
+| Data | Source | When |
+| --- | --- | --- |
+| Prices, 24h volume, item icons | [auctionhouse.tk.gg](https://auctionhouse.tk.gg/data/) `/api/m/{market}` | Live in the browser, cached 15 minutes |
+| Loot tables, coin, levels, vendor prices | [cmangos classic-db](https://github.com/cmangos/classic-db) `Full_DB` dump | Build time |
+| Spawns per zone | [pfQuest](https://github.com/shagu/pfQuest) `db/units.lua`, `db/objects.lua` | Build time |
+| Herb and ore skill requirements | `data/sources/Lock.csv` from [wago.tools](https://wago.tools/db2/Lock) | Build time |
+| Which NPCs are not farmable (guards, Argent Dawn, goblin towns) | `data/sources/FactionTemplate.csv`, `Faction.csv` from wago.tools, plus pfQuest's friendly flag | Build time |
+| Zone maps | Wowhead Classic map images | Live in the browser |
+
+Downloads are cached in `$TMPDIR/skinner-box`.
+
+## Scoring
+
+- A zone's value per kill or node is the spawn-weighted average over the mobs or nodes in that zone that pass the filters.
+- Gold per hour = kills or nodes per hour × expected loot × item value, plus coin for mobs.
+- An item sells at its current lowest ask minus the 5% AH cut. Units beyond the item's 24h sales volume per hour are valued at the vendor price. Soulbound items are always vendored.
+- Instances are not included: pfQuest has no open-world coordinates for them.
+
+## Test
+
+```sh
+bun test
+```
