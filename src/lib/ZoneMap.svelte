@@ -21,7 +21,7 @@
   import { hideTip, moveTip, showTip } from "./tooltip.svelte";
   import { errorText } from "./errors";
   import { zoneMapUrl } from "./urls";
-  import { sourceKey } from "./world";
+  import { sourceKey, type Point } from "./world";
 
   let {
     zone,
@@ -30,34 +30,41 @@
     highlight = $bindable(),
   }: { zone: number; sources: SourceShare[]; ranks: Map<string, number>; highlight: string | undefined } = $props();
 
-  let spawns: ZoneSpawns = $state({});
-  let spawnError: string | undefined = $state();
+  // Each result carries its zone, so the previous zone's points never show while the next one loads,
+  // and a late response for a zone that is no longer shown is dropped instead of replacing the current one.
+  let loaded: { zone: number; spawns: ZoneSpawns } | undefined = $state.raw();
+  let failed: { zone: number; message: string } | undefined = $state.raw();
+  const spawns: ZoneSpawns = $derived(loaded?.zone === zone ? loaded.spawns : {});
+  const spawnError = $derived(failed?.zone === zone ? failed.message : undefined);
 
   $effect(() => {
     const id = zone;
     spawnsFor(id).then(
       (s) => {
         if (id !== zone) return;
-        spawns = s;
-        spawnError = undefined;
+        loaded = { zone: id, spawns: s };
+        failed = undefined;
       },
       (e) => {
-        if (id !== zone) return;
-        spawns = {};
-        spawnError = errorText(e);
+        if (id === zone) failed = { zone: id, message: errorText(e) };
       },
     );
   });
 
-  const layers = $derived(
-    sources
-      .map((share) => ({ share, source: share.source, key: sourceKey(share.source), points: spawns[sourceKey(share.source)] ?? [] }))
-      .reverse(),
+  interface Layer {
+    share: SourceShare;
+    key: string;
+    points: Point[];
+  }
+
+  const layers: Layer[] = $derived(
+    sources.map((share) => ({ share, key: sourceKey(share.source), points: spawns[sourceKey(share.source)] ?? [] })).reverse(),
   );
   const shareByKey = $derived(new Map(layers.map((l) => [l.key, l.share])));
+  const lit = $derived(highlight === undefined ? undefined : layers.find((l) => l.key === highlight));
 
   function hover(e: MouseEvent) {
-    const key = (e.target as Element).closest<HTMLElement>(".spot")?.dataset.key;
+    const key = (e.target as Element).closest(".spot")?.closest<HTMLElement>(".layer")?.dataset.key;
     const share = key ? shareByKey.get(key) : undefined;
     if (!share) return leave();
     if (highlight === key) return moveTip(e);
@@ -81,25 +88,38 @@
 >
   <img class="bg" src={zoneMapUrl(zone)} alt="" />
   {#if spawnError}<p class="note">Spawn points unavailable: {spawnError}</p>{/if}
-  {#each layers as layer (layer.key)}
-    {@const rank = ranks.get(layer.key)}
+  <!--
+    Highlighting dims one wrapper and draws the lit source again on top. Restyling every
+    spot instead cost over half a second of style recalculation in the densest zones.
+  -->
+  <div class="spots">
+    {#each layers as layer (layer.key)}
+      {@render spots(layer, false)}
+    {/each}
+  </div>
+  {#if lit}
+    {@render spots(lit, true)}
+  {/if}
+</div>
+
+{#snippet spots(layer: Layer, overlay: boolean)}
+  {@const rank = ranks.get(layer.key)}
+  {@const source = layer.share.source}
+  <div
+    class="layer"
+    class:node={source.kind !== "mob"}
+    class:ranked={rank !== undefined}
+    class:lit={overlay}
+    data-key={layer.key}
+    aria-hidden={overlay || undefined}
+  >
     {#each layer.points as [x, y], i (i)}
-      <span
-        class="spot"
-        class:node={layer.source.kind !== "mob"}
-        class:ranked={rank !== undefined}
-        class:lit={highlight === layer.key}
-        style:left="{x}%"
-        style:top="{y}%"
-        data-key={layer.key}
-        role="img"
-        aria-label={layer.source.name}
-      >
-        <Pin source={layer.source} {rank} />
+      <span class="spot" style:left="{x}%" style:top="{y}%" role="img" aria-label={source.name}>
+        <Pin {source} {rank} />
       </span>
     {/each}
-  {/each}
-</div>
+  </div>
+{/snippet}
 
 <style>
   .map {
@@ -128,6 +148,17 @@
     height: 100%;
     filter: saturate(0.8) brightness(0.85);
   }
+  .spots {
+    position: absolute;
+    inset: 0;
+    transition: opacity 0.12s;
+  }
+  .focused .spots {
+    opacity: 0.15;
+  }
+  .layer {
+    display: contents;
+  }
   .spot {
     --size: 11px;
     position: absolute;
@@ -135,40 +166,40 @@
     height: var(--size);
     margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);
     opacity: 0.85;
-    transition:
-      transform 0.12s,
-      opacity 0.12s;
   }
-  .spot.node {
+  .node .spot {
     --size: 14px;
   }
-  .spot.ranked {
+  .ranked .spot {
     --size: 13px;
     opacity: 1;
     z-index: 1;
   }
-  .spot.node.ranked {
+  .node.ranked .spot {
     --size: 17px;
   }
-  .focused .spot {
-    opacity: 0.15;
-  }
-  .focused .spot.lit {
+  .lit .spot {
     opacity: 1;
     transform: scale(1.5);
     z-index: 2;
+    animation: pop 0.12s;
+  }
+  @keyframes pop {
+    from {
+      transform: scale(1);
+    }
   }
   @media (max-width: 860px) {
     .spot {
       --size: 7px;
     }
-    .spot.ranked {
+    .ranked .spot {
       --size: 8px;
     }
-    .spot.node {
+    .node .spot {
       --size: 9px;
     }
-    .spot.node.ranked {
+    .node.ranked .spot {
       --size: 11px;
     }
   }
