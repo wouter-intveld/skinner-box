@@ -1,25 +1,8 @@
-<script module lang="ts">
-  import type { ZoneSpawns } from "./world";
-
-  const loaded = new Map<number, Promise<ZoneSpawns>>();
-  function spawnsFor(zone: number): Promise<ZoneSpawns> {
-    if (!loaded.has(zone)) {
-      const request = fetch(`/data/spawns/${zone}.json`).then((r) => {
-        if (!r.ok) throw new Error(`spawns for zone ${zone}: HTTP ${r.status}`);
-        return r.json();
-      });
-      request.catch(() => loaded.delete(zone));
-      loaded.set(zone, request);
-    }
-    return loaded.get(zone)!;
-  }
-</script>
-
 <script lang="ts">
   import Pin from "./Pin.svelte";
   import type { SourceShare } from "./scoring";
+  import { ZoneSpawnLoader } from "./spawns.svelte";
   import { hideTip, moveTip, showTip } from "./tooltip.svelte";
-  import { errorText } from "./errors";
   import { zoneMapUrl } from "./urls";
   import { sourceKey, type Point } from "./world";
 
@@ -30,26 +13,12 @@
     highlight = $bindable(),
   }: { zone: number; sources: SourceShare[]; ranks: Map<string, number>; highlight: string | undefined } = $props();
 
-  // Each result carries its zone, so the previous zone's points never show while the next one loads,
-  // and a late response for a zone that is no longer shown is dropped instead of replacing the current one.
-  let loaded: { zone: number; spawns: ZoneSpawns } | undefined = $state.raw();
-  let failed: { zone: number; message: string } | undefined = $state.raw();
-  const spawns: ZoneSpawns = $derived(loaded?.zone === zone ? loaded.spawns : {});
-  const spawnError = $derived(failed?.zone === zone ? failed.message : undefined);
-
+  const spawnLoader = new ZoneSpawnLoader();
   $effect(() => {
-    const id = zone;
-    spawnsFor(id).then(
-      (s) => {
-        if (id !== zone) return;
-        loaded = { zone: id, spawns: s };
-        failed = undefined;
-      },
-      (e) => {
-        if (id === zone) failed = { zone: id, message: errorText(e) };
-      },
-    );
+    spawnLoader.show(zone);
   });
+  const spawns = $derived(spawnLoader.spawns(zone));
+  const spawnError = $derived(spawnLoader.error(zone));
 
   interface Layer {
     share: SourceShare;
