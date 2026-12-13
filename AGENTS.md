@@ -16,8 +16,8 @@ Static Svelte 5 + TypeScript app (Vite, Bun) that ranks WoW Forever farming zone
 - `bun run data` reuses downloads in `$TMPDIR/skinner-box` forever. Delete that directory to fetch fresh sources.
 - Read tk.gg fields by name through the response's `f` array, as `toPriceBook` does, never by position. All prices and coin are in copper.
 - A tk.gg market key such as `eu-2-111` names one faction house; the `grp` field is the ruleset. Houses of one world are merged by `mergePriceBooks`.
-- The Cache API exists only in secure contexts. `fetchOverview` falls back to a plain fetch, so the app still works over plain HTTP on a LAN address. Keep that path working.
-- Saved preferences live in `localStorage` under `settings` (`src/lib/settings.svelte.ts`). Give every new field a default for older saved data, the way `savedTarget` migrates the old numeric target.
+- The Cache API exists only in secure contexts. `fetchJson` falls back to a plain fetch when the Cache API is missing or fails, so the app still works over plain HTTP on a LAN address. Keep that path working.
+- Saved preferences live in `localStorage` under `settings` (`src/lib/settings.svelte.ts`) and are read through `parsePrefs` (`src/lib/prefs.ts`). Give every new field a default and a validity check there, the way `parsePrefs` migrates the old numeric target. Control ranges live in `LIMITS` in the same file.
 - Map coordinates are percentages of the zone map image. Images and links come from Wowhead (`src/lib/urls.ts`), with item, NPC and object links on `/forever/`.
 - When a change alters how value is scored, update the "Scoring" section of `README.md` in the same change.
 - Commit only the game data already in `data/sources/`. Everything else is downloaded at build time, because Blizzard content may only be used non-commercially (see `README.md`).

@@ -10,8 +10,10 @@
   import ZoneGrid from "./lib/ZoneGrid.svelte";
   import ZoneMap from "./lib/ZoneMap.svelte";
   import { errorText } from "./lib/errors";
-  import { fetchMarkets, fetchPrices, houseKeys, isAllHouses, marketGroups, type Market, type PriceBook } from "./lib/prices";
-  import { itemYields, priceZones, zoneYields, type ZoneResult } from "./lib/scoring";
+  import { market } from "./lib/market.svelte";
+  import { DEFAULT_MARKET, LIMITS } from "./lib/prefs";
+  import { validMarketKey } from "./lib/prices";
+  import { itemYields, priceZones, sourceShares, sourceValuer, zoneYields, type ZoneResult } from "./lib/scoring";
   import { prefs, savePrefs } from "./lib/settings.svelte";
   import { sourceKey, type SourceKind, type World } from "./lib/world";
 
@@ -26,13 +28,9 @@
   let selectedZone: number | undefined = $state();
   let highlight: string | undefined = $state();
 
-  let world: World | undefined = $state();
-  let markets: Market[] = $state([]);
-  let book: PriceBook | undefined = $state();
+  // Loaded once and never mutated, so it needs no deep proxies.
+  let world: World | undefined = $state.raw();
   let loadError: string | undefined = $state();
-  let priceError: string | undefined = $state();
-  let loading = $state(true);
-  let priceRequest = 0;
 
   $effect(savePrefs);
 
@@ -42,32 +40,23 @@
     return res.json();
   }
 
-  Promise.all([loadWorld(), fetchMarkets()])
-    .then(([w, m]) => {
-      world = w;
-      markets = m;
-    })
-    .catch((e) => (loadError = errorText(e)));
+  loadWorld().then(
+    (w) => (world = w),
+    (e) => (loadError = errorText(e)),
+  );
 
-  $effect(() => {
-    const key = prefs.marketKey;
-    const keys = isAllHouses(key) ? houseKeys(key, markets) : [key];
-    if (keys.length === 0) return;
-    const request = ++priceRequest;
-    loading = true;
-    fetchPrices(keys)
-      .then((b) => {
-        if (request !== priceRequest) return;
-        book = b;
-        priceError = undefined;
-      })
-      .catch((e) => {
-        if (request === priceRequest) priceError = errorText(e);
-      })
-      .finally(() => {
-        if (request === priceRequest) loading = false;
-      });
-  });
+  // A saved key can outlive its house; without any listed house the saved key stays for when they return.
+  async function loadMarkets() {
+    const markets = await market.loadMarkets();
+    const key = markets && validMarketKey(prefs.marketKey, markets, DEFAULT_MARKET);
+    if (key) prefs.marketKey = key;
+  }
+  loadMarkets();
+
+  $effect(() => market.load(prefs.marketKey));
+  const noHouses = $derived(market.markets?.length === 0);
+  const loaded = $derived(market.loaded);
+  const book = $derived(loaded?.book);
 
   const yields = $derived(
     world
@@ -83,16 +72,21 @@
   const ranked: ZoneResult[] = $derived(
     world && book ? priceZones(yields, world, book.prices, settings.actionsPerHour) : [],
   );
-  const detail = $derived(ranked.find((z) => z.zone.id === selectedZone) ?? ranked[0]);
+  // The breakdowns below hang off the zone id and yield, not the ranked row, so a new
+  // farming rate re-ranks zones without revaluing the selected zone's sources.
+  const detailId = $derived((ranked.find((z) => z.zone.id === selectedZone) ?? ranked[0])?.zone.id);
+  const detail = $derived(ranked.find((z) => z.zone.id === detailId));
+  const detailYield = $derived(yields.find((y) => y.zone.id === detailId));
+  const value = $derived(world && book ? sourceValuer(world, book.prices) : undefined);
+  const detailSources = $derived(detailYield && value ? sourceShares(detailYield.sources, value) : []);
   const detailItems = $derived(
-    detail && world && book
-      ? itemYields(detail.yield.unitsPerAction, world, book.prices, settings.actionsPerHour).slice(0, SHOWN_ITEMS)
+    detailYield && world && book
+      ? itemYields(detailYield.unitsPerAction, world, book.prices, settings.actionsPerHour).slice(0, SHOWN_ITEMS)
       : [],
   );
-  const ranks = $derived(new Map((detail?.sources ?? []).slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
+  const ranks = $derived(new Map(detailSources.slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
   const verb = $derived(KINDS.find((k) => k.kind === settings.kind)!.verb);
 
-  const groups = $derived(marketGroups(markets));
   const age = (t: number) => `${Math.max(0, Math.round((Date.now() - t) / 60000))} min ago`;
 </script>
 
@@ -109,8 +103,8 @@
   {/if}
   <label class="market">
     <span>Auction house</span>
-    <select bind:value={prefs.marketKey}>
-      {#each groups as group (group.label)}
+    <select bind:value={prefs.marketKey} disabled={market.groups.length === 0}>
+      {#each market.groups as group (group.label)}
         <optgroup label={group.label}>
           {#each group.options as option (option.key)}
             <option value={option.key}>{option.label}</option>
@@ -118,7 +112,7 @@
         </optgroup>
       {/each}
     </select>
-    {#if book}<small>{loading ? "refreshing…" : `snapshot ${age(book.snapshot)}`}</small>{/if}
+    {#if book}<small>snapshot {age(book.snapshot)}{market.pending ? " · loading…" : ""}</small>{/if}
   </label>
 </header>
 
@@ -133,36 +127,59 @@
   </div>
 
   {#if settings.kind === "mob"}
-    <label>Level <input type="number" min="1" max="63" bind:value={settings.minLevel} /> – <input type="number" min="1" max="63" bind:value={settings.maxLevel} /></label>
+    <label>Level <input type="number" min={LIMITS.level.min} max={LIMITS.level.max} bind:value={settings.minLevel} /> – <input type="number" min={LIMITS.level.min} max={LIMITS.level.max} bind:value={settings.maxLevel} /></label>
     <label class="check"><input type="checkbox" bind:checked={settings.elites} /> Elites</label>
   {:else}
-    <label>{settings.kind === "herb" ? "Herbalism" : "Mining"} <input type="number" min="0" max="300" step="5" bind:value={settings.skill} /></label>
+    <label>{settings.kind === "herb" ? "Herbalism" : "Mining"} <input type="number" min={LIMITS.skill.min} max={LIMITS.skill.max} step={LIMITS.skill.step} bind:value={settings.skill} /></label>
   {/if}
   {/if}
   <label class="rate">
     {settings.actionsPerHour} {prefs.target === null ? verb : "kills or nodes"}/hour
-    <input type="range" min="5" max="200" step="5" bind:value={settings.actionsPerHour} />
+    <input type="range" min={LIMITS.actionsPerHour.min} max={LIMITS.actionsPerHour.max} step={LIMITS.actionsPerHour.step} bind:value={settings.actionsPerHour} />
   </label>
 </section>
 
-{#if priceError}
+{#if market.listError && loaded}
   <p class="banner">
-    Could not load prices: {priceError}.{book ? " Showing the last prices that loaded." : ""}
+    Could not load the auction house list: {market.listError}. Showing {market.label(loaded.key)} prices.
+    <button onclick={loadMarkets}>Retry</button>
   </p>
+{:else if market.error}
+  <p class="banner">
+    Could not load prices for {market.label(market.error.key)}: {market.error.message}.
+    {#if loaded}
+      {loaded.key === market.error.key ? "Showing the last prices that loaded." : `Showing ${market.label(loaded.key)} prices instead.`}
+    {/if}
+    <button onclick={() => market.load(prefs.marketKey, { retry: true })}>Retry</button>
+  </p>
+{:else if loaded && market.pending && loaded.key !== market.pending}
+  <p class="banner info">Loading {market.label(market.pending)} prices. Showing {market.label(loaded.key)} prices until they arrive.</p>
 {/if}
 
 {#if loadError}
   <p class="error">{loadError}</p>
-{:else if !world || (!book && priceError)}
-  <p class="empty">{world ? "No prices available for this auction house yet." : "Loading world data…"}</p>
+{:else if !world}
+  <p class="empty">Loading world data…</p>
+{:else if noHouses}
+  <p class="empty">
+    tk.gg lists no WoW Forever auction houses with prices right now, so there is nothing to rank.
+    <button class="retry" onclick={loadMarkets}>Retry</button>
+  </p>
+{:else if !book && market.listError}
+  <p class="empty">
+    Could not load the auction house list: {market.listError}.
+    <button class="retry" onclick={loadMarkets}>Retry</button>
+  </p>
+{:else if !book && market.error}
+  <p class="empty">No prices available for this auction house yet.</p>
 {:else if !book}
   <p class="empty">Loading prices…</p>
-{:else if prefs.target !== null}
+{:else if prefs.target !== null && loaded}
   <main>
     <TargetView
       {world}
       {book}
-      houses={houseKeys(prefs.marketKey, markets)}
+      houses={loaded.houses}
       target={prefs.target}
       bind:sort={prefs.targetSort}
       bind:includeMobs={prefs.targetMobs}
@@ -193,13 +210,13 @@
 
         <Workspace>
           {#snippet map()}
-            <ZoneMap zone={detail.zone.id} sources={detail.sources} {ranks} bind:highlight />
+            <ZoneMap zone={detail.zone.id} sources={detailSources} {ranks} bind:highlight />
           {/snippet}
           {#snippet side()}
             <h3>Best loot</h3>
             <LootTable items={detailItems} {icons} onselect={(id) => (prefs.target = { kind: "item", id })} />
             <h3>{settings.kind === "mob" ? "Mobs" : "Nodes"} here</h3>
-            <SourceList sources={detail.sources} {ranks} bind:highlight />
+            <SourceList sources={detailSources} {ranks} bind:highlight />
           {/snippet}
         </Workspace>
       </article>
@@ -364,6 +381,17 @@
     background: rgb(255 107 107 / 0.08);
     color: #ffb4b4;
     font-size: 0.9rem;
+  }
+  .banner.info {
+    border-color: var(--line);
+    background: var(--panel);
+    color: var(--muted);
+  }
+  .banner button,
+  .retry {
+    margin-left: 0.4rem;
+    color: var(--gold);
+    text-decoration: underline;
   }
   footer {
     padding: 1rem 2rem 2rem;

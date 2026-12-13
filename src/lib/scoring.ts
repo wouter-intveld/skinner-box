@@ -49,9 +49,11 @@ export interface ZoneResult {
   goldPerHour: number;
   coinPerHour: number;
   spawns: number;
-  sources: SourceShare[];
   yield: ZoneYield;
 }
+
+/** Value of one kill or gather, in copper. */
+export type SourceValuer = (source: Source) => number;
 
 export const AH_CUT = 0.05;
 
@@ -95,7 +97,7 @@ export function sourceLoot(source: Source, world: World): Loot {
 }
 
 /** Values sources per kill or gather, computing each shared table only once. */
-export function sourceValuer(world: World, prices: Map<number, MarketPrice>) {
+export function sourceValuer(world: World, prices: Map<number, MarketPrice>): SourceValuer {
   const lootValue = (loot: Loot) => loot.reduce((sum, [id, n]) => sum + n * unitValue(world.items[id], prices.get(id)), 0);
   const tables = new Map<number, number>();
   const tableValue = (table: number) => {
@@ -104,6 +106,13 @@ export function sourceValuer(world: World, prices: Map<number, MarketPrice>) {
   };
   return (source: Source) =>
     coinOf(source) + lootValue(source.loot) + source.refs.reduce((sum, [table, rolls]) => sum + rolls * tableValue(table), 0);
+}
+
+/** A zone's sources with their value per kill or gather, best first. It does not depend on the farming rate. */
+export function sourceShares(sources: ZoneYield["sources"], value: SourceValuer): SourceShare[] {
+  return sources
+    .map(({ source, spawns }) => ({ source, spawns, perAction: value(source) }))
+    .sort((a, b) => b.perAction - a.perAction);
 }
 
 export function zoneYields(world: World, filter: Filter): ZoneYield[] {
@@ -145,7 +154,6 @@ export function priceZones(
   prices: Map<number, MarketPrice>,
   actionsPerHour: number,
 ): ZoneResult[] {
-  const value = sourceValuer(world, prices);
   const results = yields.map((y): ZoneResult => {
     const coinPerHour = y.coinPerAction * actionsPerHour;
     let goldPerHour = coinPerHour;
@@ -158,9 +166,6 @@ export function priceZones(
       coinPerHour,
       goldPerHour,
       yield: y,
-      sources: y.sources
-        .map(({ source, spawns }) => ({ source, spawns, perAction: value(source) }))
-        .sort((a, b) => b.perAction - a.perAction),
     };
   });
   return results.sort((a, b) => b.goldPerHour - a.goldPerHour);
@@ -179,8 +184,4 @@ export function itemYields(
     items.push({ id, item, perHour, ...itemGoldPerHour(item, perHour, prices.get(id)) });
   }
   return items.sort((a, b) => b.goldPerHour - a.goldPerHour);
-}
-
-export function rankZones(world: World, prices: Map<number, MarketPrice>, s: Settings): ZoneResult[] {
-  return priceZones(zoneYields(world, s), world, prices, s.actionsPerHour);
 }

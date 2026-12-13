@@ -31,24 +31,33 @@ export function mobZones(world: World, mobId: number): TargetZone[] {
     .sort((a, b) => b.spawns - a.spawns);
 }
 
+export type ItemSource = Omit<TargetSource, "spawns">;
+
 function expectedCount(source: Source, item: number, tables: Map<number, number>): number {
   let n = source.loot.find(([id]) => id === item)?.[1] ?? 0;
   for (const [table, rolls] of source.refs) n += rolls * (tables.get(table) ?? 0);
   return n;
 }
 
-export function targetZones(world: World, item: number, sort: TargetSort, includeMobs: boolean): TargetZone[] {
+/** Every mob and node that can yield the item, with the expected count per kill or gather. */
+export function itemSources(world: World, item: number): ItemSource[] {
   const tables = new Map<number, number>();
   for (const [table, loot] of Object.entries(world.lootTables)) {
     const n = loot.find(([id]) => id === item)?.[1];
     if (n) tables.set(Number(table), n);
   }
-
-  const byZone = new Map<number, TargetSource[]>();
+  const found: ItemSource[] = [];
   for (const source of world.sources) {
-    if (source.kind === "mob" && !includeMobs) continue;
     const perAction = expectedCount(source, item, tables);
-    if (perAction <= 0) continue;
+    if (perAction > 0) found.push({ source, perAction });
+  }
+  return found;
+}
+
+export function targetZones(world: World, found: ItemSource[], sort: TargetSort, includeMobs: boolean): TargetZone[] {
+  const byZone = new Map<number, TargetSource[]>();
+  for (const { source, perAction } of found) {
+    if (source.kind === "mob" && !includeMobs) continue;
     for (const [zone, spawns] of source.zones) {
       const list = byZone.get(zone);
       if (list) list.push({ source, spawns, perAction });

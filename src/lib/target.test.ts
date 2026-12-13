@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mobZones, targetZones } from "./target";
+import { itemSources, mobZones, targetZones } from "./target";
 import type { Item, Source, World } from "./world";
 
 const ITEM = 100;
@@ -34,7 +34,7 @@ const world: World = {
 };
 
 test("ranks zones by spawns that can yield the item, ignoring sources that cannot", () => {
-  const [crowded, lucky, empty] = targetZones(world, ITEM, "spawns", true);
+  const [crowded, lucky, empty] = targetZones(world, itemSources(world, ITEM), "spawns", true);
   expect(crowded.zone.name).toBe("Crowded");
   expect(crowded.spawns).toBe(40);
   expect(crowded.sources.map((s) => s.source.id)).toEqual([1]);
@@ -52,9 +52,9 @@ test("ranks a mob's zones by its spawns there", () => {
 });
 
 test("leaves out mobs unless asked to include them", () => {
-  expect(targetZones(world, ITEM, "spawns", false).map((z) => z.zone.name)).toEqual(["Empty"]);
+  expect(targetZones(world, itemSources(world, ITEM), "spawns", false).map((z) => z.zone.name)).toEqual(["Empty"]);
 });
 
 test("can rank by expected items per kill instead, counting shared loot tables", () => {
-  expect(targetZones(world, ITEM, "rate", true).map((z) => z.zone.name)).toEqual(["Empty", "Lucky", "Crowded"]);
+  expect(targetZones(world, itemSources(world, ITEM), "rate", true).map((z) => z.zone.name)).toEqual(["Empty", "Lucky", "Crowded"]);
 });

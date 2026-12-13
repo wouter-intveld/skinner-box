@@ -11,7 +11,7 @@
   import { describeSource, formatOdds } from "./format";
   import type { PriceBook } from "./prices";
   import { itemYields, sourceLoot, sourceValuer } from "./scoring";
-  import { mobZones, targetZones, type Target, type TargetSort } from "./target";
+  import { itemSources, mobZones, targetZones, type Target, type TargetSort } from "./target";
   import { UNKNOWN_ICON, wowheadUrl } from "./urls";
   import { QUALITY_COLORS, sourceKey, type Mob, type World } from "./world";
 
@@ -48,7 +48,7 @@
   ];
 
   let historyRange: HistoryRange = $state("7d");
-  let history: PriceHistory | undefined = $state();
+  let history: PriceHistory | undefined = $state.raw();
   let historyError: string | undefined = $state();
   let historyRequest = 0;
 
@@ -69,12 +69,11 @@
   const mob = $derived(
     target.kind === "mob" ? world.sources.find((s): s is Mob => s.kind === "mob" && s.id === target.id) : undefined,
   );
+  const found = $derived(target.kind === "item" ? itemSources(world, target.id) : []);
   // Mobs are opt-in only for items herb or ore nodes also yield; anything else only drops from mobs.
-  const fromNodes = $derived(target.kind === "item" && targetZones(world, target.id, sort, false).length > 0);
+  const fromNodes = $derived(found.some((s) => s.source.kind !== "mob"));
   const zones = $derived(
-    target.kind === "item"
-      ? targetZones(world, target.id, sort, includeMobs || !fromNodes)
-      : mobZones(world, target.id),
+    target.kind === "item" ? targetZones(world, found, sort, includeMobs || !fromNodes) : mobZones(world, target.id),
   );
   const detail = $derived(zones.find((z) => z.zone.id === selectedZone) ?? zones[0]);
   const value = $derived(sourceValuer(world, book.prices));

@@ -55,6 +55,23 @@ export function houseKeys(key: string, markets: Market[]): string[] {
   return markets.filter((m) => m.region === region && m.grp === Number(grp)).map((m) => m.key);
 }
 
+/**
+ * The listed houses behind a selector key, or undefined while the market list is still loading.
+ * Before the list arrives a single house is taken on trust, so its prices can load early.
+ */
+export function resolveHouses(key: string, markets: Market[] | undefined): string[] | undefined {
+  if (!markets) return isAllHouses(key) ? undefined : [key];
+  return houseKeys(key, markets).filter((house) => markets.some((m) => m.key === house));
+}
+
+/** The key when it still names a market with listings, else the fallback, else the first market; undefined without markets. */
+export function validMarketKey(key: string, markets: Market[], fallback: string): string | undefined {
+  const known = (k: string) => resolveHouses(k, markets)!.length > 0;
+  if (known(key)) return key;
+  if (known(fallback)) return fallback;
+  return markets[0]?.key;
+}
+
 export function marketGroups(markets: Market[]): MarketGroup[] {
   const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
   const option = (key: string, region: string, ruleset: number, house: string, sold: number) => ({
@@ -107,16 +124,59 @@ export function mergePriceBooks(books: PriceBook[]): PriceBook {
   };
 }
 
-/** Fetches a tk.gg response, kept for 15 minutes in the Cache API where the browser offers it. */
+/**
+ * Fetches a tk.gg response, kept for 15 minutes in the Cache API where the browser offers it.
+ * The cache only saves requests: when it fails, the response comes from the network.
+ */
 export async function fetchJson<T>(url: string, what: string): Promise<T> {
-  if (!("caches" in globalThis)) return (await download(url, what)).json();
-  const cache = await caches.open(CACHE_NAME);
-  const hit = await cache.match(url);
-  if (hit && Date.now() - Number(hit.headers.get(FETCHED_AT)) < CACHE_MS) return hit.json();
+  const cache = await openCache();
+  if (cache) {
+    const hit = await cachedJson<T>(cache, url);
+    if (hit !== undefined) return hit;
+  }
 
   const body = await (await download(url, what)).text();
-  await cache.put(url, new Response(body, { headers: { "content-type": "application/json", [FETCHED_AT]: String(Date.now()) } }));
-  return JSON.parse(body);
+  let value: T;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    throw new Error(`${what}: invalid JSON`);
+  }
+  if (cache) {
+    const headers = { "content-type": "application/json", [FETCHED_AT]: String(Date.now()) };
+    await cache.put(url, new Response(body, { headers })).catch((e) => console.warn(`Could not cache ${url}`, e));
+  }
+  return value;
+}
+
+async function openCache(): Promise<Cache | undefined> {
+  if (!("caches" in globalThis)) return undefined;
+  try {
+    return await caches.open(CACHE_NAME);
+  } catch (e) {
+    console.warn("Cache API unavailable", e);
+    return undefined;
+  }
+}
+
+/** Only a well-formed fetch time in the past and under 15 minutes old counts; anything else is a miss. */
+function isFresh(fetchedAt: string | null, now: number): boolean {
+  if (!fetchedAt || !/^\d+$/.test(fetchedAt)) return false;
+  const at = Number(fetchedAt);
+  return Number.isSafeInteger(at) && at <= now && now - at < CACHE_MS;
+}
+
+/** A fresh cached body, or undefined to fetch it again. Unreadable entries are dropped. */
+async function cachedJson<T>(cache: Cache, url: string): Promise<T | undefined> {
+  try {
+    const hit = await cache.match(url);
+    if (!hit || !isFresh(hit.headers.get(FETCHED_AT), Date.now())) return undefined;
+    return await hit.json();
+  } catch (e) {
+    console.warn(`Ignoring cached ${url}`, e);
+    await cache.delete(url).catch(() => undefined);
+    return undefined;
+  }
 }
 
 async function download(url: string, what: string): Promise<Response> {
