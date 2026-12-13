@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import {
   fetchJson,
-  houseKeys,
   marketGroups,
   mergePriceBooks,
   toPriceBook,
@@ -58,22 +57,43 @@ const markets = [
   market("us-2-110", 1, "alliance", 9),
 ];
 
-test("an all-houses key resolves to every house of that region and ruleset", () => {
-  expect(houseKeys("all-eu-1", markets)).toEqual(["eu-2-110", "eu-2-113"]);
-  expect(houseKeys("eu-2-111", markets)).toEqual(["eu-2-111"]);
-});
+const optionKeys = (list: Market[]) => marketGroups(list).flatMap((g) => g.options.map((o) => o.key));
 
-test("a saved market key that no longer has listings falls back to the default, then to any market", () => {
-  expect(validMarketKey("eu-2-113", markets, "eu-2-111")).toBe("eu-2-113");
+test("keeps saved keys that are selector options, for all houses and for one house", () => {
   expect(validMarketKey("all-eu-1", markets, "eu-2-111")).toBe("all-eu-1");
-  expect(validMarketKey("eu-9-999", markets, "eu-2-111")).toBe("eu-2-111");
-  expect(validMarketKey("all-eu-4", markets, "eu-2-111")).toBe("eu-2-111");
-  expect(validMarketKey("all-eu-4", markets, "us-9-1")).toBe("eu-2-110");
+  expect(validMarketKey("eu-2-113", markets, "eu-2-111")).toBe("eu-2-113");
 });
 
-test("no market key is valid while tk.gg lists no houses", () => {
-  expect(validMarketKey("all-eu-1", [], "eu-2-111")).toBeUndefined();
+test("replaces malformed, non-canonical and unavailable keys with the default", () => {
+  const malformed = ["all-eu-01", "all-eu-1-extra", "eu-2-111-x", "all-eu", "all", "", "ALL-EU-1"];
+  const unavailable = ["all-xx-1", "all-eu-4", "all-eu-9", "eu-9-999"];
+  for (const key of [...malformed, ...unavailable]) expect(validMarketKey(key, markets, "eu-2-111")).toBe("eu-2-111");
+});
+
+test("without a valid default, falls back to the selector's first option", () => {
+  expect(validMarketKey("all-eu-01", markets, "us-9-1")).toBe("all-eu-2");
+  expect(optionKeys(markets)[0]).toBe("all-eu-2");
+});
+
+test("no key is valid when no market produces a selector option", () => {
   expect(validMarketKey("eu-2-111", [], "eu-2-111")).toBeUndefined();
+  const unlisted = [market("kr-1-1", 1, "horde", 5), market("eu-2-900", 7, "alliance", 5)];
+  expect(marketGroups(unlisted)).toEqual([]);
+  expect(validMarketKey("kr-1-1", unlisted, "eu-2-900")).toBeUndefined();
+});
+
+test("every key validMarketKey returns is an option in the selector", () => {
+  const lists = [markets, markets.slice(2), [markets[3]], [...markets, market("kr-1-1", 1, "horde", 5)], []];
+  const keys = [...optionKeys(markets), "all-eu-01", "all-us-1-x", "all-kr-1", "kr-1-1", "eu-9-999", ""];
+  for (const list of lists) {
+    const options = optionKeys(list);
+    for (const key of keys) {
+      for (const fallback of ["eu-2-111", "all-us-1", "nope"]) {
+        const valid = validMarketKey(key, list, fallback);
+        if (valid !== undefined) expect(options).toContain(valid);
+      }
+    }
+  }
 });
 
 test("houses resolve only once the market list is known, except a single house that may load early", () => {
@@ -82,6 +102,8 @@ test("houses resolve only once the market list is known, except a single house t
   expect(resolveHouses("all-eu-1", markets)).toEqual(["eu-2-110", "eu-2-113"]);
   expect(resolveHouses("eu-2-111", markets)).toEqual(["eu-2-111"]);
   expect(resolveHouses("eu-9-999", markets)).toEqual([]);
+  expect(resolveHouses("all-eu-01", markets)).toEqual([]);
+  expect(resolveHouses("all-eu-1-extra", markets)).toEqual([]);
   expect(resolveHouses("all-eu-1", [])).toEqual([]);
   expect(resolveHouses("eu-2-111", [])).toEqual([]);
 });

@@ -48,49 +48,58 @@ export async function fetchMarkets(): Promise<Market[]> {
 
 export const isAllHouses = (key: string) => key.startsWith(`${ALL_HOUSES}-`);
 
-/** The tk.gg market keys behind a selector key: one house, or every house of a Forever world. */
-export function houseKeys(key: string, markets: Market[]): string[] {
-  if (!isAllHouses(key)) return [key];
-  const [, region, grp] = key.split("-");
-  return markets.filter((m) => m.region === region && m.grp === Number(grp)).map((m) => m.key);
+/** A selector option: every house of one ruleset in a region, or a single house. */
+interface MarketOption {
+  key: string;
+  region: string;
+  grp: number;
+  houses: Market[];
+  house?: Market;
+}
+
+/** The selector's options in display order. Every valid market key is one of these. */
+function marketOptions(markets: Market[]): MarketOption[] {
+  return Object.keys(REGIONS).flatMap((region) =>
+    RULESET_ORDER.flatMap((grp) => {
+      const houses = markets.filter((m) => m.region === region && m.grp === grp);
+      if (houses.length === 0) return [];
+      return [
+        { key: `${ALL_HOUSES}-${region}-${grp}`, region, grp, houses },
+        ...houses.map((house) => ({ key: house.key, region, grp, houses: [house], house })),
+      ];
+    }),
+  );
 }
 
 /**
- * The listed houses behind a selector key, or undefined while the market list is still loading.
+ * The houses behind a selector key, or undefined while the market list is still loading.
  * Before the list arrives a single house is taken on trust, so its prices can load early.
  */
 export function resolveHouses(key: string, markets: Market[] | undefined): string[] | undefined {
   if (!markets) return isAllHouses(key) ? undefined : [key];
-  return houseKeys(key, markets).filter((house) => markets.some((m) => m.key === house));
+  return marketOptions(markets).find((o) => o.key === key)?.houses.map((m) => m.key) ?? [];
 }
 
-/** The key when it still names a market with listings, else the fallback, else the first market; undefined without markets. */
+/** The key when it is a selector option, else the fallback, else the first option; undefined without options. */
 export function validMarketKey(key: string, markets: Market[], fallback: string): string | undefined {
-  const known = (k: string) => resolveHouses(k, markets)!.length > 0;
-  if (known(key)) return key;
-  if (known(fallback)) return fallback;
-  return markets[0]?.key;
+  const keys = marketOptions(markets).map((o) => o.key);
+  if (keys.includes(key)) return key;
+  if (keys.includes(fallback)) return fallback;
+  return keys[0];
 }
 
 export function marketGroups(markets: Market[]): MarketGroup[] {
   const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-  const option = (key: string, region: string, ruleset: number, house: string, sold: number) => ({
-    key,
-    label: `${region.toUpperCase()} ${RULESETS[ruleset]}${INFERRED_RULESETS.has(ruleset) ? " (inferred)" : ""} · ${house} · ${compact.format(sold)} sold/24h`,
-  });
-  return Object.entries(REGIONS).flatMap(([region, label]) => {
-    const inRegion = markets.filter((m) => m.region === region);
+  const label = ({ region, grp, houses, house }: MarketOption) => {
+    const sold = houses.reduce((sum, m) => sum + (m.sold ?? 0), 0);
+    const ruleset = `${RULESETS[grp]}${INFERRED_RULESETS.has(grp) ? " (inferred)" : ""}`;
+    return `${region.toUpperCase()} ${ruleset} · ${house ? FACTIONS[house.faction] : "All houses"} · ${compact.format(sold)} sold/24h`;
+  };
+  const options = marketOptions(markets);
+  return Object.entries(REGIONS).flatMap(([region, name]) => {
+    const inRegion = options.filter((o) => o.region === region);
     if (inRegion.length === 0) return [];
-    const options = RULESET_ORDER.flatMap((grp) => {
-      const houses = inRegion.filter((m) => m.grp === grp);
-      if (houses.length === 0) return [];
-      const sold = (m: Market) => m.sold ?? 0;
-      return [
-        option(`${ALL_HOUSES}-${region}-${grp}`, region, grp, "All houses", houses.reduce((sum, m) => sum + sold(m), 0)),
-        ...houses.map((m) => option(m.key, region, grp, FACTIONS[m.faction], sold(m))),
-      ];
-    });
-    return [{ label: `${label} · WoW Forever`, options }];
+    return [{ label: `${name} · WoW Forever`, options: inRegion.map((o) => ({ key: o.key, label: label(o) })) }];
   });
 }
 
