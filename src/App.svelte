@@ -28,6 +28,8 @@
   let marketKey: string = $state(saved.marketKey ?? "eu-2-111");
   let selectedZone: number | undefined = $state();
   let highlight: string | undefined = $state();
+  let showAllZones = $state(false);
+  const ZONES_COLLAPSED = 10;
 
   let world: World | undefined = $state();
   let markets: Market[] = $state([]);
@@ -118,76 +120,93 @@
   <p class="empty">Nothing to farm with these filters.</p>
 {:else}
   <main>
-    <ol class="zones">
-      {#each ranked as z, i (z.zone.id)}
-        <li>
-          <button class:selected={detail?.zone.id === z.zone.id} onclick={() => (selectedZone = z.zone.id)}>
-            <span class="rank">{i + 1}</span>
-            <span class="name">{z.zone.name}</span>
-            <span class="gph"><Money copper={z.goldPerHour} /><small>/h</small></span>
-            <span class="bar" style:width="{(z.goldPerHour / top) * 100}%"></span>
-          </button>
-        </li>
-      {/each}
-    </ol>
+    <section class="zone-strip">
+      <ol class="zones">
+        {#each showAllZones ? ranked : ranked.slice(0, ZONES_COLLAPSED) as z, i (z.zone.id)}
+          <li>
+            <button class:selected={detail?.zone.id === z.zone.id} onclick={() => (selectedZone = z.zone.id)}>
+              <span class="rank">{i + 1}</span>
+              <span class="name">{z.zone.name}</span>
+              <span class="gph"><Money copper={z.goldPerHour} /><small>/h</small></span>
+              <span class="bar" style:width="{(z.goldPerHour / top) * 100}%"></span>
+            </button>
+          </li>
+        {/each}
+      </ol>
+      {#if ranked.length > ZONES_COLLAPSED}
+        <button class="more" onclick={() => (showAllZones = !showAllZones)}>
+          {showAllZones ? `Show top ${ZONES_COLLAPSED}` : `Show all ${ranked.length} zones`}
+        </button>
+      {/if}
+    </section>
 
     {#if detail}
       <article class="detail">
-        <h2>{detail.zone.name}</h2>
-        <div class="stats">
-          <div><span>Per hour</span><strong><Money copper={detail.goldPerHour} /></strong></div>
-          <div><span>Per {verb === "kills" ? "kill" : "node"}</span><strong><Money copper={detail.goldPerHour / settings.actionsPerHour} /></strong></div>
-          {#if detail.coinPerHour > 0}<div><span>Of which coin</span><strong><Money copper={detail.coinPerHour} /></strong></div>{/if}
-          <div><span>Spawns</span><strong>{detail.spawns}</strong></div>
+        <div class="detail-head">
+          <h2>{detail.zone.name}</h2>
+          <div class="stats">
+            <div><span>Per hour</span><strong><Money copper={detail.goldPerHour} /></strong></div>
+            <div><span>Per {verb === "kills" ? "kill" : "node"}</span><strong><Money copper={detail.goldPerHour / settings.actionsPerHour} /></strong></div>
+            {#if detail.coinPerHour > 0}<div><span>Of which coin</span><strong><Money copper={detail.coinPerHour} /></strong></div>{/if}
+            <div><span>Spawns</span><strong>{detail.spawns}</strong></div>
+          </div>
         </div>
 
-        <h3>Map</h3>
-        <ZoneMap zone={detail.zone.id} sources={detail.sources} {ranks} bind:highlight />
+        <div class="workspace">
+          <div class="map-col">
+            <ZoneMap zone={detail.zone.id} sources={detail.sources} {ranks} bind:highlight />
+          </div>
+          <div class="side">
+            <div class="side-scroll">
+              <h3>Best loot</h3>
+              <table>
+                <thead><tr><th>Item</th><th>Per h</th><th>AH/h</th><th>Value/h</th></tr></thead>
+                <tbody>
+                  {#each detail.items.slice(0, 12) as it (it.id)}
+                    <tr>
+                      <td>
+                        <a
+                          href={wowhead("item", it.id)}
+                          target="_blank"
+                          rel="noreferrer"
+                          class="item"
+                          style:color={QUALITY_COLORS[it.item.quality]}
+                          onmouseenter={(e) => showTip({ kind: "item", id: it.id }, e)}
+                          onmousemove={moveTip}
+                          onmouseleave={hideTip}
+                        >
+                          <img src={book.icons.get(it.id) ?? UNKNOWN_ICON} alt="" />
+                          {it.item.name}
+                        </a>
+                      </td>
+                      <td class="num">{rate(it.perHour)}</td>
+                      <td class="num" class:muted={it.sold < it.perHour}>{it.sold > 0 ? rate(it.sold) : "vendor"}</td>
+                      <td class="num"><Money copper={it.goldPerHour} /></td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
 
-        <h3>Best loot</h3>
-        <table>
-          <thead><tr><th>Item</th><th>Per hour</th><th>Sold on AH</th><th>Value/h</th></tr></thead>
-          <tbody>
-            {#each detail.items.slice(0, 12) as it (it.id)}
-              <tr>
-                <td>
-                  <a
-                    href={wowhead("item", it.id)}
-                    target="_blank"
-                    rel="noreferrer"
-                    class="item"
-                    style:color={QUALITY_COLORS[it.item.quality]}
-                    onmouseenter={(e) => showTip({ kind: "item", id: it.id }, e)}
-                    onmousemove={moveTip}
-                    onmouseleave={hideTip}
-                  >
-                    <img src={book.icons.get(it.id) ?? UNKNOWN_ICON} alt="" />
-                    {it.item.name}
-                  </a>
-                </td>
-                <td class="num">{rate(it.perHour)}</td>
-                <td class="num" class:muted={it.sold < it.perHour}>{it.sold > 0 ? rate(it.sold) : "vendor"}</td>
-                <td class="num"><Money copper={it.goldPerHour} /></td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-
-        <h3>{settings.kind === "mob" ? "Mobs" : "Nodes"} here</h3>
-        <ul class="sources">
-          {#each detail.sources.slice(0, 15) as s (s.source.id)}
-            {@const key = sourceKey(s.source)}
-            <li class:lit={highlight === key} onmouseenter={() => (highlight = key)} onmouseleave={() => (highlight = undefined)}>
-              <span class="swatch" class:node={s.source.kind !== "mob"}><Pin source={s.source} rank={ranks.get(key)} /></span>
-              <a href={wowhead(s.source.kind === "mob" ? "npc" : "object", s.source.id)} target="_blank" rel="noreferrer">{s.source.name}</a>
-              <span class="meta">
-                {#if s.source.kind === "mob"}lvl {s.source.level[0]}{s.source.level[1] !== s.source.level[0] ? `–${s.source.level[1]}` : ""}{s.source.elite ? " elite" : ""}{:else}skill {s.source.level[0]}{/if}
-                · {s.spawns} spawns
-              </span>
-              <Money copper={s.perAction} />
-            </li>
-          {/each}
-        </ul>
+              <h3>{settings.kind === "mob" ? "Mobs" : "Nodes"} here</h3>
+              <ul class="sources">
+                {#each detail.sources.slice(0, 15) as s (s.source.id)}
+                  {@const key = sourceKey(s.source)}
+                  <li class:lit={highlight === key} onmouseenter={() => (highlight = key)} onmouseleave={() => (highlight = undefined)}>
+                    <span class="swatch" class:node={s.source.kind !== "mob"}><Pin source={s.source} rank={ranks.get(key)} /></span>
+                    <span class="source-name">
+                      <a href={wowhead(s.source.kind === "mob" ? "npc" : "object", s.source.id)} target="_blank" rel="noreferrer">{s.source.name}</a>
+                      <span class="meta">
+                        {#if s.source.kind === "mob"}lvl {s.source.level[0]}{s.source.level[1] !== s.source.level[0] ? `–${s.source.level[1]}` : ""}{s.source.elite ? " elite" : ""}{:else}skill {s.source.level[0]}{/if}
+                        · {s.spawns} spawns
+                      </span>
+                    </span>
+                    <Money copper={s.perAction} />
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          </div>
+        </div>
       </article>
     {/if}
   </main>
@@ -291,27 +310,38 @@
 
   main {
     display: grid;
-    grid-template-columns: minmax(18rem, 26rem) 1fr;
-    gap: 1.25rem;
-    padding: 1.25rem 2rem;
-    align-items: start;
+    gap: 1rem;
+    padding: 1rem 2rem;
+  }
+  .zone-strip {
+    display: grid;
+    gap: 0.5rem;
   }
   .zones {
     list-style: none;
     display: grid;
-    gap: 0.3rem;
-    max-height: calc(100vh - 13rem);
-    overflow: auto;
-    padding-right: 0.3rem;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.4rem;
+  }
+  .more {
+    justify-self: start;
+    padding: 0.2rem 0.4rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  .more:hover {
+    color: var(--gold);
   }
   .zones button {
     position: relative;
     width: 100%;
     display: grid;
-    grid-template-columns: 1.8rem 1fr auto;
+    grid-template-columns: auto 1fr;
+    grid-template-areas: "rank name" "rank gph";
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.6rem 0.8rem;
+    column-gap: 0.6rem;
+    row-gap: 0.1rem;
+    padding: 0.45rem 0.7rem;
     border-radius: 9px;
     text-align: left;
     overflow: hidden;
@@ -327,11 +357,22 @@
     background: var(--panel-hi);
   }
   .rank {
+    grid-area: rank;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
+    font-size: 0.85rem;
   }
   .name {
+    grid-area: name;
     font-weight: 500;
+    font-size: 0.9rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .gph {
+    grid-area: gph;
+    font-size: 0.85rem;
   }
   .gph small {
     color: var(--muted);
@@ -349,7 +390,32 @@
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 14px;
-    padding: 1.4rem 1.6rem;
+    padding: 1.1rem 1.3rem 1.3rem;
+  }
+  .detail-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    margin-bottom: 1rem;
+  }
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(20rem, 1fr);
+    gap: 1.25rem;
+  }
+  .side {
+    position: relative;
+  }
+  .side-scroll {
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;
+    padding-right: 0.4rem;
+  }
+  .side-scroll h3:first-child {
+    margin-top: 0;
   }
   h2 {
     font-family: var(--display);
@@ -366,16 +432,15 @@
   .stats {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.75rem;
-    margin-top: 1rem;
+    gap: 0.5rem;
   }
   .stats div {
     display: grid;
-    gap: 0.2rem;
-    padding: 0.7rem 1rem;
+    gap: 0.1rem;
+    padding: 0.45rem 0.85rem;
     background: var(--bg);
-    border-radius: 10px;
-    min-width: 9rem;
+    border-radius: 9px;
+    min-width: 7.5rem;
   }
   .stats span {
     color: var(--muted);
@@ -389,6 +454,7 @@
     border-collapse: collapse;
   }
   th {
+    white-space: nowrap;
     text-align: left;
     color: var(--muted);
     font-weight: 500;
@@ -396,8 +462,9 @@
     padding: 0.3rem 0.5rem;
   }
   td {
-    padding: 0.4rem 0.5rem;
+    padding: 0.3rem 0.4rem;
     border-top: 1px solid var(--line);
+    font-size: 0.9rem;
   }
   .num,
   th:not(:first-child) {
@@ -412,8 +479,8 @@
     gap: 0.55rem;
   }
   .item img {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
     border-radius: 4px;
     border: 1px solid #000;
   }
@@ -424,11 +491,15 @@
   }
   .sources li {
     display: grid;
-    grid-template-columns: auto 1fr auto auto;
+    grid-template-columns: auto 1fr auto;
     align-items: center;
-    gap: 1rem;
-    padding: 0.35rem 0.5rem;
+    gap: 0.7rem;
+    padding: 0.3rem 0.4rem;
     border-radius: 6px;
+  }
+  .source-name {
+    display: grid;
+    line-height: 1.25;
   }
   .sources li:hover,
   .sources li.lit {
@@ -450,7 +521,23 @@
   }
   .meta {
     color: var(--muted);
-    font-size: 0.85rem;
+    font-size: 0.78rem;
+  }
+
+  @media (max-width: 1200px) {
+    .zones {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 1000px) {
+    .workspace {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .side-scroll {
+      position: static;
+      overflow: visible;
+      padding-right: 0;
+    }
   }
   .empty,
   .error {
@@ -475,15 +562,12 @@
     .controls {
       margin: 0 1rem;
     }
-    main {
-      grid-template-columns: minmax(0, 1fr);
-    }
     .detail {
       padding: 1rem;
       overflow-x: auto;
     }
     .zones {
-      max-height: 22rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .rate {
       margin-left: 0;
