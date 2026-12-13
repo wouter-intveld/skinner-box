@@ -2,14 +2,32 @@
 
 A local web app that ranks WoW Forever zones by gold per hour, for mob farming, herbalism and mining. It combines live auction house prices with Classic loot and spawn data.
 
-## Run
+## Run with Docker
+
+You only need Docker; Bun and Node are not required.
+
+```sh
+git clone <this repository> skinner-box
+cd skinner-box
+docker compose up -d --build
+```
+
+Open http://localhost:8080. If port 8080 is taken, choose another one: `PORT=9000 docker compose up -d --build`.
+
+Stop the app with `docker compose down`.
+
+The image build downloads the game data and generates `world.json`, so it needs network access. Prices load live from tk.gg in the browser.
+
+Over plain HTTP on another address than `localhost`, browsers do not offer the Cache API, so prices are fetched again on every load. Serve the app over HTTPS (for example behind a reverse proxy) to keep the 15-minute price cache.
+
+## Develop
 
 ```sh
 bun install
 bun run dev
 ```
 
-The first `dev` or `build` generates `public/data/world.json` (about 4 MB). Run `bun run data` to regenerate it.
+The first `dev` or `build` generates `public/data/world.json` (about 3 MB). Run `bun run data` to regenerate it.
 
 ## Data sources
 
