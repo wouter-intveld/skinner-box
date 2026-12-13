@@ -20,6 +20,7 @@
     includeMobs = $bindable(),
     actionsPerHour,
     onclear,
+    ontarget,
   }: {
     world: World;
     book: PriceBook;
@@ -28,6 +29,7 @@
     includeMobs: boolean;
     actionsPerHour: number;
     onclear: () => void;
+    ontarget: (target: Target) => void;
   } = $props();
 
   let selectedZone: number | undefined = $state();
@@ -125,7 +127,7 @@
           <h3 class="drops-head">
             Drops at {actionsPerHour} kills/hour <span>Per kill <Money copper={value(mob)} /></span>
           </h3>
-          <LootTable items={mobDrops} icons={book.icons} />
+          <LootTable items={mobDrops} icons={book.icons} onselect={(id) => ontarget({ kind: "item", id })} />
         {/if}
       {/snippet}
       {#snippet map()}

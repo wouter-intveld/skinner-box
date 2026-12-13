@@ -167,6 +167,7 @@
       bind:includeMobs={prefs.targetMobs}
       actionsPerHour={settings.actionsPerHour}
       onclear={() => (prefs.target = null)}
+      ontarget={(target) => (prefs.target = target)}
     />
   </main>
   <Tooltip {world} {book} />
@@ -195,7 +196,7 @@
           {/snippet}
           {#snippet side()}
             <h3>Best loot</h3>
-            <LootTable items={detailItems} {icons} />
+            <LootTable items={detailItems} {icons} onselect={(id) => (prefs.target = { kind: "item", id })} />
             <h3>{settings.kind === "mob" ? "Mobs" : "Nodes"} here</h3>
             <SourceList sources={detail.sources} {ranks} bind:highlight />
           {/snippet}

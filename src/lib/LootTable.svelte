@@ -5,7 +5,16 @@
   import { UNKNOWN_ICON, wowheadUrl } from "./urls";
   import { QUALITY_COLORS } from "./world";
 
-  let { items, icons }: { items: ItemYield[]; icons: Map<number, string> } = $props();
+  let {
+    items,
+    icons,
+    onselect,
+  }: { items: ItemYield[]; icons: Map<number, string>; onselect?: (id: number) => void } = $props();
+
+  // The item link keeps opening Wowhead; the rest of the row opens the target farm.
+  function select(e: MouseEvent, id: number) {
+    if (!(e.target as Element).closest("a")) onselect?.(id);
+  }
 
   const rate = (n: number) => (n < 0.1 ? "<0.1" : n.toFixed(n < 10 ? 1 : 0));
 </script>
@@ -21,7 +30,7 @@
 </thead>
   <tbody>
     {#each items as it (it.id)}
-      <tr>
+      <tr class:selectable={onselect} onclick={(e) => select(e, it.id)}>
         <td>
           <a
             href={wowheadUrl("item", it.id)}
@@ -74,6 +83,12 @@
   .num,
   th:not(:first-child) {
     text-align: right;
+  }
+  .selectable {
+    cursor: pointer;
+  }
+  .selectable:hover td {
+    background: var(--bg);
   }
   .muted {
     color: var(--muted);
