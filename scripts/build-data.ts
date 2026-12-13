@@ -1,0 +1,234 @@
+import { readFileSync } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
+import { csv, rows } from "./sql";
+import { expectedLoot, indexLoot, type LootRow } from "./loot";
+import { sourceKey, type Item, type Point, type Source, type World, type Zone, type ZoneSpawns } from "../src/lib/world";
+
+const DUMP = "ClassicDB_1_12_1_z2815";
+const DUMP_URL = `https://raw.githubusercontent.com/cmangos/classic-db/master/Full_DB/${DUMP}.sql.gz`;
+const PFQUEST = "https://raw.githubusercontent.com/shagu/pfQuest/master/db";
+const CACHE = `${process.env.TMPDIR ?? "/tmp"}/skinner-box`;
+const OUT = "public/data/world.json";
+const SPAWNS_DIR = "public/data/spawns";
+const LOCK_KEY_SKILL = 2;
+const SKILL_KIND: Record<number, "herb" | "ore"> = { 2: "herb", 3: "ore" };
+const GAMEOBJECT_TYPE_CHEST = 3;
+const BIND_ON_PICKUP = 1;
+const QUEST_ITEM = 4;
+const RESISTANCES = ["holy_res", "fire_res", "nature_res", "frost_res", "shadow_res", "arcane_res"];
+const BATTLEGROUNDS = new Set([2597, 3277, 3358]);
+const PLAYER_GROUPS = 1 | 2 | 4;
+const PLAYER_GROUP = 1;
+const MONSTER_GROUP = 8;
+
+async function cached(name: string, url: string, gunzip = false): Promise<string> {
+  const file = Bun.file(`${CACHE}/${name}`);
+  if (await file.exists()) return file.text();
+  console.log(`downloading ${url}`);
+  await mkdir(CACHE, { recursive: true });
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`download of ${url} failed: ${res.status}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const text = new TextDecoder().decode(gunzip ? Bun.gunzipSync(bytes) : bytes);
+  await Bun.write(file, text);
+  return text;
+}
+
+function spawnsByZone(lua: string) {
+  const spawns = new Map<number, Map<number, Point[]>>();
+  const friendly = new Set<number>();
+  let id = 0;
+  let zones: Map<number, Point[]> | undefined;
+  for (const line of lua.split("\n")) {
+    const entry = /^  \[(\d+)\] = \{$/.exec(line);
+    if (entry) {
+      id = Number(entry[1]);
+      zones = new Map();
+      spawns.set(id, zones);
+      continue;
+    }
+    if (/^\s+\["fac"\] = "[AH]+",$/.test(line)) {
+      friendly.add(id);
+      continue;
+    }
+    const coord = /^\s+\[\d+\] = \{ ([\d.]+), ([\d.]+), (\d+), \d+ \},$/.exec(line);
+    if (coord && zones) {
+      const zone = Number(coord[3]);
+      const list = zones.get(zone) ?? [];
+      list.push([Number(coord[1]), Number(coord[2])]);
+      zones.set(zone, list);
+    }
+  }
+  return { spawns, friendly };
+}
+
+function source(name: string): string {
+  return readFileSync(`data/sources/${name}.csv`, "utf8");
+}
+
+function lootRows(sql: string, table: string): LootRow[] {
+  return rows(sql, table).map((r) => ({
+    entry: Number(r.entry),
+    item: Number(r.item),
+    chance: Number(r.ChanceOrQuestChance),
+    group: Number(r.groupid),
+    minOrRef: Number(r.mincountOrRef),
+    max: Number(r.maxcount),
+    condition: Number(r.condition_id),
+  }));
+}
+
+const round = (n: number) => Number(n.toPrecision(4));
+
+function toLoot(expected: Map<number, number>): Source["loot"] {
+  return [...expected].filter(([, n]) => n >= 0.0005).map(([item, n]) => [item, round(n)]);
+}
+
+const sql = await cached(`${DUMP}.sql`, DUMP_URL, true);
+const zoneNames = new Map(
+  [...(await cached("pf-zones.lua", `${PFQUEST}/enUS/zones.lua`)).matchAll(/\[(\d+)\] = "(.*)",/g)].map((m) => [
+    Number(m[1]),
+    m[2].replace(/\\'/g, "'"),
+  ]),
+);
+// Not worth farming: guards and townsfolk friendly to players, and members of
+// reputation factions (Argent Dawn, Steamwheedle) that do not attack players.
+const factions = new Map(csv(source("Faction")).map((f) => [f.ID, Number(f.ReputationIndex)]));
+const factionTemplates = csv(source("FactionTemplate"));
+const hostileTemplates = new Set(
+  factionTemplates
+    .filter((t) => Number(t.EnemyGroup) & PLAYER_GROUP || Number(t.FactionGroup) & MONSTER_GROUP)
+    .map((t) => Number(t.ID)),
+);
+const peacefulTemplates = new Set(
+  factionTemplates
+    .filter(
+      (t) =>
+        Number(t.FriendGroup) & PLAYER_GROUPS ||
+        ((factions.get(t.Faction) ?? -1) >= 0 && !(Number(t.EnemyGroup) & PLAYER_GROUP)),
+    )
+    .map((t) => Number(t.ID)),
+);
+
+const refs = indexLoot(lootRows(sql, "reference_loot_template"));
+const sources: Source[] = [];
+const points = new Map<string, Map<number, Point[]>>();
+const addSource = (source: Omit<Source, "zones">, where: Map<number, Point[]>) => {
+  sources.push({ ...source, zones: [...where].map(([zone, p]) => [zone, p.length]) });
+  points.set(sourceKey(source), where);
+};
+
+const creatureLoot = indexLoot(lootRows(sql, "creature_loot_template"));
+const units = spawnsByZone(await cached("pf-units.lua", `${PFQUEST}/units.lua`));
+for (const t of rows(sql, "creature_template")) {
+  const id = Number(t.Entry);
+  const where = units.spawns.get(id);
+  if (!where?.size || units.friendly.has(id) || peacefulTemplates.has(Number(t.Faction))) continue;
+  const loot = toLoot(expectedLoot(creatureLoot, refs, Number(t.LootId)));
+  const coin = (Number(t.MinLootGold) + Number(t.MaxLootGold)) / 2;
+  if (loot.length === 0 && coin === 0) continue;
+  addSource(
+    {
+      kind: "mob",
+      id,
+      name: String(t.Name),
+      level: [Number(t.MinLevel), Number(t.MaxLevel)],
+      elite: Number(t.Rank) > 0,
+      hostile: hostileTemplates.has(Number(t.Faction)),
+      coin,
+      loot,
+    },
+    where,
+  );
+}
+
+const gatherSkill = new Map<number, { kind: "herb" | "ore"; skill: number }>();
+for (const lock of csv(source("Lock"))) {
+  for (let i = 0; i < 8; i++) {
+    const kind = SKILL_KIND[Number(lock[`_Index_${i}`])];
+    if (Number(lock[`Type_${i}`]) === LOCK_KEY_SKILL && kind) {
+      gatherSkill.set(Number(lock.ID), { kind, skill: Number(lock[`Skill_${i}`]) });
+    }
+  }
+}
+const objectLoot = indexLoot(lootRows(sql, "gameobject_loot_template"));
+const objectSpawns = spawnsByZone(await cached("pf-objects.lua", `${PFQUEST}/objects.lua`)).spawns;
+for (const t of rows(sql, "gameobject_template")) {
+  const gather = gatherSkill.get(Number(t.data0));
+  const where = objectSpawns.get(Number(t.entry));
+  if (Number(t.type) !== GAMEOBJECT_TYPE_CHEST || !gather || !where?.size) continue;
+  const loot = toLoot(expectedLoot(objectLoot, refs, Number(t.data1)));
+  if (loot.length === 0) continue;
+  addSource(
+    {
+      kind: gather.kind,
+      id: Number(t.entry),
+      name: String(t.name),
+      level: [gather.skill, gather.skill],
+      elite: false,
+      hostile: false,
+      coin: 0,
+      loot,
+    },
+    where,
+  );
+}
+
+const zoneIds = new Set(sources.flatMap((s) => s.zones.map(([zone]) => zone)));
+const zones: Zone[] = [...zoneIds]
+  .filter((id) => zoneNames.has(id) && !BATTLEGROUNDS.has(id))
+  .map((id) => ({ id, name: zoneNames.get(id)! }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+for (const s of sources) s.zones = s.zones.filter(([zone]) => zoneNames.has(zone) && !BATTLEGROUNDS.has(zone));
+
+const used = new Set(sources.flatMap((s) => s.loot.map(([item]) => item)));
+const items: Record<number, Item> = {};
+for (const t of rows(sql, "item_template")) {
+  const id = Number(t.entry);
+  if (!used.has(id)) continue;
+  const n = (col: string) => Number(t[col]);
+  const bonding = n("bonding");
+  items[id] = {
+    name: String(t.name),
+    quality: n("Quality"),
+    vendor: n("SellPrice"),
+    soulbound: bonding === BIND_ON_PICKUP || bonding === QUEST_ITEM,
+    bonding,
+    unique: n("maxcount") === 1,
+    cls: n("class"),
+    sub: n("subclass"),
+    slot: n("InventoryType"),
+    level: n("ItemLevel"),
+    requiredLevel: n("RequiredLevel"),
+    armor: n("armor"),
+    block: n("block"),
+    damage: n("dmg_max1") > 0 ? [n("dmg_min1"), n("dmg_max1"), n("dmg_type1")] : undefined,
+    speed: n("delay"),
+    stats: Array.from({ length: 10 }, (_, i): [number, number] => [n(`stat_type${i + 1}`), n(`stat_value${i + 1}`)]).filter(
+      ([, v]) => v !== 0,
+    ),
+    resistances: RESISTANCES.map((col, school): [number, number] => [school + 1, n(col)]).filter(([, v]) => v !== 0),
+    durability: n("MaxDurability"),
+    bagSlots: n("ContainerSlots"),
+    randomEnchant: n("RandomProperty") > 0,
+    description: String(t.description),
+  };
+}
+
+const world: World = { source: `cmangos classic-db ${DUMP}, spawns from pfQuest`, zones, sources, items };
+await Bun.write(OUT, JSON.stringify(world));
+
+await rm(SPAWNS_DIR, { recursive: true, force: true });
+for (const zone of zones) {
+  const spawns: ZoneSpawns = {};
+  for (const s of sources) {
+    const p = points.get(sourceKey(s))!.get(zone.id);
+    if (p) spawns[sourceKey(s)] = p;
+  }
+  await Bun.write(`${SPAWNS_DIR}/${zone.id}.json`, JSON.stringify(spawns));
+}
+
+const count = (kind: string) => sources.filter((s) => s.kind === kind).length;
+console.log(
+  `${OUT}: ${zones.length} zones, ${count("mob")} mobs, ${count("herb")} herbs, ${count("ore")} ore nodes, ${used.size} items`,
+);
