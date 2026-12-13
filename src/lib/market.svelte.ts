@@ -8,10 +8,16 @@ export interface LoadedPrices {
   book: PriceBook;
 }
 
-class MarketPrices {
-  /** Undefined until the market list loads; empty when tk.gg lists no house with prices. */
-  markets: Market[] | undefined = $state.raw();
-  listError: string | undefined = $state();
+/** The latest settled outcome of the market list; `ready` with no markets means tk.gg lists no houses. */
+export type MarketList = { status: "loading" } | { status: "failed"; message: string } | { status: "ready"; markets: Market[] };
+
+const requestId = (key: string, houses: string[]) => `${key}:${houses.join()}`;
+
+export class MarketPrices {
+  list: MarketList = $state.raw({ status: "loading" });
+  /** A retry keeps the previous outcome on screen until its own response settles. */
+  retrying = $state(false);
+  readonly markets = $derived(this.list.status === "ready" ? this.list.markets : undefined);
   readonly groups = $derived(marketGroups(this.markets ?? []));
   readonly #labels = $derived(new Map(this.groups.flatMap((g) => g.options.map((o) => [o.key, o.label]))));
   #listRequest = 0;
@@ -28,33 +34,39 @@ class MarketPrices {
   /** Fetches the market list. Resolves to the list, or undefined when it failed or a newer call superseded it. */
   async loadMarkets(): Promise<Market[] | undefined> {
     const request = ++this.#listRequest;
-    this.listError = undefined;
+    this.retrying = this.list.status !== "loading";
     try {
       const markets = await fetchMarkets();
       if (request !== this.#listRequest) return undefined;
-      this.markets = markets;
+      this.list = { status: "ready", markets };
       return markets;
     } catch (e) {
-      if (request === this.#listRequest) this.listError = errorText(e);
+      if (request === this.#listRequest) this.list = { status: "failed", message: errorText(e) };
       return undefined;
+    } finally {
+      if (request === this.#listRequest) this.retrying = false;
     }
   }
 
   /**
    * Fetches prices for a market key. A newer call wins: responses to older calls are dropped.
-   * Asking again for the houses already requested is a no-op unless `retry` is set.
+   * Asking again for the houses already requested or already on screen fetches nothing unless `retry` is set.
    */
-  load(key: string, { retry = false } = {}) {
+  load(key: string, { retry = false } = {}): Promise<void> {
     const houses = resolveHouses(key, this.markets);
-    const requested = houses && `${key}:${houses.join()}`;
-    if (!retry && requested !== undefined && requested === this.#requested) return;
+    const requested = houses && requestId(key, houses);
+    if (!retry && requested !== undefined && requested === this.#requested) return Promise.resolve();
     const request = ++this.#request;
     this.#requested = requested;
     this.error = undefined;
-    // Undefined houses wait for the market list; an empty list of houses has nothing to fetch.
-    this.pending = houses?.length === 0 ? undefined : key;
-    if (!houses?.length) return;
-    fetchPrices(houses).then(
+    const shown = this.loaded && requestId(this.loaded.key, this.loaded.houses);
+    // Undefined houses wait for the market list; no houses, or the prices already shown, need no fetch.
+    if (!houses?.length || (!retry && requested === shown)) {
+      this.pending = houses === undefined ? key : undefined;
+      return Promise.resolve();
+    }
+    this.pending = key;
+    return fetchPrices(houses).then(
       (book) => {
         if (request !== this.#request) return;
         this.loaded = { key, houses, book };

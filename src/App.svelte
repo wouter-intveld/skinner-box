@@ -53,10 +53,14 @@
   }
   loadMarkets();
 
-  $effect(() => market.load(prefs.marketKey));
+  $effect(() => {
+    market.load(prefs.marketKey);
+  });
+  const listError = $derived(market.list.status === "failed" ? market.list.message : undefined);
   const noHouses = $derived(market.markets?.length === 0);
   const loaded = $derived(market.loaded);
-  const book = $derived(loaded?.book);
+  // Loaded prices stay hidden while tk.gg lists no houses, so nothing may claim they are shown then.
+  const book = $derived(noHouses ? undefined : loaded?.book);
 
   const yields = $derived(
     world
@@ -139,21 +143,29 @@
   </label>
 </section>
 
-{#if market.listError && loaded}
-  <p class="banner">
-    Could not load the auction house list: {market.listError}. Showing {market.label(loaded.key)} prices.
-    <button onclick={loadMarkets}>Retry</button>
-  </p>
-{:else if market.error}
-  <p class="banner">
-    Could not load prices for {market.label(market.error.key)}: {market.error.message}.
-    {#if loaded}
+{#snippet retryList()}
+  <button class="retry" disabled={market.retrying} onclick={loadMarkets}>{market.retrying ? "Retrying…" : "Retry"}</button>
+{/snippet}
+{#snippet retryPrices()}
+  <button class="retry" onclick={() => market.load(prefs.marketKey, { retry: true })}>Retry</button>
+{/snippet}
+
+<!-- Banners describe prices on screen, so they only show alongside rankings or the target view. -->
+{#if world && book && loaded && !loadError}
+  {#if listError}
+    <p class="banner">
+      Could not load the auction house list: {listError}. Showing {market.label(loaded.key)} prices.
+      {@render retryList()}
+    </p>
+  {:else if market.error}
+    <p class="banner">
+      Could not load prices for {market.label(market.error.key)}: {market.error.message}.
       {loaded.key === market.error.key ? "Showing the last prices that loaded." : `Showing ${market.label(loaded.key)} prices instead.`}
-    {/if}
-    <button onclick={() => market.load(prefs.marketKey, { retry: true })}>Retry</button>
-  </p>
-{:else if loaded && market.pending && loaded.key !== market.pending}
-  <p class="banner info">Loading {market.label(market.pending)} prices. Showing {market.label(loaded.key)} prices until they arrive.</p>
+      {@render retryPrices()}
+    </p>
+  {:else if market.pending && loaded.key !== market.pending}
+    <p class="banner info">Loading {market.label(market.pending)} prices. Showing {market.label(loaded.key)} prices until they arrive.</p>
+  {/if}
 {/if}
 
 {#if loadError}
@@ -163,15 +175,14 @@
 {:else if noHouses}
   <p class="empty">
     tk.gg lists no WoW Forever auction houses with prices right now, so there is nothing to rank.
-    <button class="retry" onclick={loadMarkets}>Retry</button>
+    {@render retryList()}
   </p>
-{:else if !book && market.listError}
-  <p class="empty">
-    Could not load the auction house list: {market.listError}.
-    <button class="retry" onclick={loadMarkets}>Retry</button>
-  </p>
+{:else if !book && listError}
+  <p class="empty">Could not load the auction house list: {listError}. {@render retryList()}</p>
 {:else if !book && market.error}
-  <p class="empty">No prices available for this auction house yet.</p>
+  <p class="empty">
+    Could not load prices for {market.label(market.error.key)}: {market.error.message}. {@render retryPrices()}
+  </p>
 {:else if !book}
   <p class="empty">Loading prices…</p>
 {:else if prefs.target !== null && loaded}
@@ -387,11 +398,14 @@
     background: var(--panel);
     color: var(--muted);
   }
-  .banner button,
   .retry {
     margin-left: 0.4rem;
     color: var(--gold);
     text-decoration: underline;
+  }
+  .retry:disabled {
+    color: var(--muted);
+    text-decoration: none;
   }
   footer {
     padding: 1rem 2rem 2rem;
