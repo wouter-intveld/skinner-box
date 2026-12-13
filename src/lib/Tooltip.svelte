@@ -92,7 +92,10 @@
     {:else}
       {@const { source: s, spawns, perAction } = tooltip.tip.share}
       {@const drops = sourceLoot(s, world)
-        .map(([id, n]) => ({ id, n, item: world.items[id], value: n * unitValue(world.items[id], book.prices.get(id)) }))
+        .map(([id, n]) => {
+          const each = unitValue(world.items[id], book.prices.get(id));
+          return { id, n, item: world.items[id], each, value: n * each };
+        })
         .sort((a, b) => b.value - a.value)}
       <p class="name" style:color={s.kind !== "mob" ? "#fff" : s.hostile ? "#ff2020" : "#ffd100"}>{s.name}</p>
       {#if s.kind === "mob"}
@@ -105,12 +108,16 @@
       <p class="money-line gold">Per {s.kind === "mob" ? "kill" : "node"}: <Money copper={perAction} /></p>
       {#if drops.length}
         <table class="drops">
+          <thead>
+            <tr><th colspan="2"></th><th>Chance</th><th>Each</th><th>Per {s.kind === "mob" ? "kill" : "node"}</th></tr>
+          </thead>
           <tbody>
             {#each drops.slice(0, SOURCE_DROPS) as d (d.id)}
               <tr>
                 <td><img src={book.icons.get(d.id) ?? UNKNOWN_ICON} alt="" /></td>
                 <td class="drop-name" style:color={QUALITY_COLORS[d.item.quality]}>{d.item.name}</td>
                 <td class="odds">{formatOdds(d.n)}</td>
+                <td class="val each"><Money copper={d.each} /></td>
                 <td class="val"><Money copper={d.value} /></td>
               </tr>
             {/each}
@@ -127,7 +134,7 @@
   .tooltip {
     position: fixed;
     z-index: 100;
-    max-width: 320px;
+    max-width: 400px;
     min-width: 180px;
     padding: 7px 10px 8px;
     pointer-events: none;
@@ -189,6 +196,20 @@
   .drops td {
     padding: 1px 0;
     white-space: nowrap;
+  }
+  .drops th {
+    padding-bottom: 2px;
+    font-weight: normal;
+    font-size: 11px;
+    color: #9a9aa8;
+    text-align: right;
+  }
+  .drops th:not(:last-child) {
+    padding-right: 10px;
+  }
+  .each {
+    color: #c8c8d0;
+    padding-right: 10px !important;
   }
   .drops img {
     display: block;
