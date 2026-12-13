@@ -37,6 +37,18 @@ test("references expand with their chance and roll count", () => {
   expect(loot.get(21)).toBeCloseTo(0.1);
 });
 
+test("shared references are recorded with their expected rolls instead of expanded", () => {
+  const table = indexLoot([
+    row({ entry: 1, item: 10, chance: 50 }),
+    row({ entry: 1, item: 0, chance: 10, minOrRef: -500, max: 2 }),
+  ]);
+  const refs = indexLoot([row({ entry: 500, item: 20 })]);
+  const shared = new Map<number, number>();
+  const loot = expectedLoot(table, refs, 1, shared);
+  expect([...loot]).toEqual([[10, 0.5]]);
+  expect(shared.get(500)).toBeCloseTo(0.2);
+});
+
 test("quest-only and conditional rows are skipped", () => {
   const table = indexLoot([row({ entry: 1, item: 10, chance: -100 }), row({ entry: 1, item: 11, condition: 7 })]);
   expect(expectedLoot(table, new Map(), 1).size).toBe(0);

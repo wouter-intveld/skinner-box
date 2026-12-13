@@ -1,75 +1,95 @@
 <script lang="ts">
+  import LootTable from "./lib/LootTable.svelte";
   import Money from "./lib/Money.svelte";
-  import Pin, { TOP_SOURCES } from "./lib/Pin.svelte";
+  import { TOP_SOURCES } from "./lib/Pin.svelte";
+  import SourceList from "./lib/SourceList.svelte";
   import Tooltip from "./lib/Tooltip.svelte";
+  import ZoneGrid from "./lib/ZoneGrid.svelte";
   import ZoneMap from "./lib/ZoneMap.svelte";
-  import { hideTip, moveTip, showTip } from "./lib/tooltip.svelte";
+  import { errorText } from "./lib/errors";
   import { fetchMarkets, fetchPrices, RULESETS, type Market, type PriceBook } from "./lib/prices";
-  import { rankZones, type Settings, type ZoneResult } from "./lib/scoring";
-  import { QUALITY_COLORS, sourceKey, type SourceKind, type World } from "./lib/world";
+  import { priceZones, zoneItems, zoneYields, type ZoneResult } from "./lib/scoring";
+  import { prefs, savePrefs } from "./lib/settings.svelte";
+  import { sourceKey, type SourceKind, type World } from "./lib/world";
 
-  const UNKNOWN_ICON = "https://wow.zamimg.com/images/wow/icons/medium/inv_misc_questionmark.jpg";
   const KINDS: { kind: SourceKind; label: string; verb: string }[] = [
     { kind: "mob", label: "Mobs", verb: "kills" },
     { kind: "herb", label: "Herbs", verb: "nodes" },
     { kind: "ore", label: "Ore", verb: "nodes" },
   ];
+  const SHOWN_ITEMS = 12;
 
-  const saved = JSON.parse(localStorage.getItem("settings") ?? "{}");
-  let settings: Settings = $state({
-    kind: "mob",
-    minLevel: 50,
-    maxLevel: 60,
-    skill: 300,
-    elites: false,
-    actionsPerHour: 60,
-    ...saved.settings,
-  });
-  let marketKey: string = $state(saved.marketKey ?? "eu-2-111");
+  const settings = prefs.settings;
   let selectedZone: number | undefined = $state();
   let highlight: string | undefined = $state();
-  let showAllZones = $state(false);
-  const ZONES_COLLAPSED = 10;
 
   let world: World | undefined = $state();
   let markets: Market[] = $state([]);
   let book: PriceBook | undefined = $state();
-  let error: string | undefined = $state();
+  let loadError: string | undefined = $state();
+  let priceError: string | undefined = $state();
   let loading = $state(true);
+  let priceRequest = 0;
 
-  $effect(() => {
-    localStorage.setItem("settings", JSON.stringify({ settings, marketKey }));
-  });
+  $effect(savePrefs);
 
-  Promise.all([fetch("/data/world.json").then((r) => r.json()), fetchMarkets()])
+  async function loadWorld(): Promise<World> {
+    const res = await fetch("/data/world.json");
+    if (!res.ok) throw new Error(`world data: HTTP ${res.status} (run \`bun run data\`)`);
+    return res.json();
+  }
+
+  Promise.all([loadWorld(), fetchMarkets()])
     .then(([w, m]) => {
       world = w;
       markets = m;
     })
-    .catch((e) => (error = String(e)));
+    .catch((e) => (loadError = errorText(e)));
 
   $effect(() => {
-    const key = marketKey;
+    const key = prefs.marketKey;
+    const request = ++priceRequest;
     loading = true;
     fetchPrices(key)
       .then((b) => {
-        if (key === marketKey) book = b;
+        if (request !== priceRequest) return;
+        book = b;
+        priceError = undefined;
       })
-      .catch((e) => (error = String(e)))
-      .finally(() => (loading = false));
+      .catch((e) => {
+        if (request === priceRequest) priceError = errorText(e);
+      })
+      .finally(() => {
+        if (request === priceRequest) loading = false;
+      });
   });
 
-  const ranked: ZoneResult[] = $derived(world && book ? rankZones(world, book.prices, settings) : []);
-  const top = $derived(ranked[0]?.goldPerHour ?? 1);
+  const yields = $derived(
+    world
+      ? zoneYields(world, {
+          kind: settings.kind,
+          minLevel: settings.minLevel,
+          maxLevel: settings.maxLevel,
+          skill: settings.skill,
+          elites: settings.elites,
+        })
+      : [],
+  );
+  const ranked: ZoneResult[] = $derived(
+    world && book ? priceZones(yields, world, book.prices, settings.actionsPerHour) : [],
+  );
   const detail = $derived(ranked.find((z) => z.zone.id === selectedZone) ?? ranked[0]);
+  const detailItems = $derived(
+    detail && world && book
+      ? zoneItems(detail.yield, world, book.prices, settings.actionsPerHour).slice(0, SHOWN_ITEMS)
+      : [],
+  );
   const ranks = $derived(new Map((detail?.sources ?? []).slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
   const verb = $derived(KINDS.find((k) => k.kind === settings.kind)!.verb);
 
   const label = (m: Market) =>
     `${m.region.toUpperCase()} ${RULESETS[m.grp]} · ${m.faction === "neutral" ? "Blackwater" : m.faction[0].toUpperCase() + m.faction.slice(1)}`;
   const age = (t: number) => `${Math.max(0, Math.round((Date.now() - t) / 60000))} min ago`;
-  const rate = (n: number) => (n < 0.1 ? "<0.1" : n.toFixed(n < 10 ? 1 : 0));
-  const wowhead = (type: string, id: number) => `https://www.wowhead.com/forever/${type}=${id}`;
 </script>
 
 <header>
@@ -82,7 +102,7 @@
   </div>
   <label class="market">
     <span>Auction house</span>
-    <select bind:value={marketKey}>
+    <select bind:value={prefs.marketKey}>
       {#each markets as m (m.key)}
         <option value={m.key}>{label(m)}</option>
       {/each}
@@ -112,33 +132,23 @@
   </label>
 </section>
 
-{#if error}
-  <p class="error">{error}</p>
-{:else if !world || !book}
-  <p class="empty">Loading world data and prices…</p>
+{#if priceError}
+  <p class="banner">
+    Could not load prices: {priceError}.{book ? " Showing the last prices that loaded." : ""}
+  </p>
+{/if}
+
+{#if loadError}
+  <p class="error">{loadError}</p>
+{:else if !world || (!book && priceError)}
+  <p class="empty">{world ? "No prices available for this auction house yet." : "Loading world data…"}</p>
+{:else if !book}
+  <p class="empty">Loading prices…</p>
 {:else if ranked.length === 0}
   <p class="empty">Nothing to farm with these filters.</p>
 {:else}
   <main>
-    <section class="zone-strip">
-      <ol class="zones">
-        {#each showAllZones ? ranked : ranked.slice(0, ZONES_COLLAPSED) as z, i (z.zone.id)}
-          <li>
-            <button class:selected={detail?.zone.id === z.zone.id} onclick={() => (selectedZone = z.zone.id)}>
-              <span class="rank">{i + 1}</span>
-              <span class="name">{z.zone.name}</span>
-              <span class="gph"><Money copper={z.goldPerHour} /><small>/h</small></span>
-              <span class="bar" style:width="{(z.goldPerHour / top) * 100}%"></span>
-            </button>
-          </li>
-        {/each}
-      </ol>
-      {#if ranked.length > ZONES_COLLAPSED}
-        <button class="more" onclick={() => (showAllZones = !showAllZones)}>
-          {showAllZones ? `Show top ${ZONES_COLLAPSED}` : `Show all ${ranked.length} zones`}
-        </button>
-      {/if}
-    </section>
+    <ZoneGrid zones={ranked} selected={detail?.zone.id} onselect={(zone) => (selectedZone = zone)} />
 
     {#if detail}
       <article class="detail">
@@ -159,51 +169,9 @@
           <div class="side">
             <div class="side-scroll">
               <h3>Best loot</h3>
-              <table>
-                <thead><tr><th>Item</th><th>Per h</th><th>AH/h</th><th>Value/h</th></tr></thead>
-                <tbody>
-                  {#each detail.items.slice(0, 12) as it (it.id)}
-                    <tr>
-                      <td>
-                        <a
-                          href={wowhead("item", it.id)}
-                          target="_blank"
-                          rel="noreferrer"
-                          class="item"
-                          style:color={QUALITY_COLORS[it.item.quality]}
-                          onmouseenter={(e) => showTip({ kind: "item", id: it.id }, e)}
-                          onmousemove={moveTip}
-                          onmouseleave={hideTip}
-                        >
-                          <img src={book.icons.get(it.id) ?? UNKNOWN_ICON} alt="" />
-                          {it.item.name}
-                        </a>
-                      </td>
-                      <td class="num">{rate(it.perHour)}</td>
-                      <td class="num" class:muted={it.sold < it.perHour}>{it.sold > 0 ? rate(it.sold) : "vendor"}</td>
-                      <td class="num"><Money copper={it.goldPerHour} /></td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-
+              <LootTable items={detailItems} icons={book.icons} />
               <h3>{settings.kind === "mob" ? "Mobs" : "Nodes"} here</h3>
-              <ul class="sources">
-                {#each detail.sources.slice(0, 15) as s (s.source.id)}
-                  {@const key = sourceKey(s.source)}
-                  <li class:lit={highlight === key} onmouseenter={() => (highlight = key)} onmouseleave={() => (highlight = undefined)}>
-                    <span class="swatch" class:node={s.source.kind !== "mob"}><Pin source={s.source} rank={ranks.get(key)} /></span>
-                    <span class="source-name">
-                      <a href={wowhead(s.source.kind === "mob" ? "npc" : "object", s.source.id)} target="_blank" rel="noreferrer">{s.source.name}</a>
-                      <span class="meta">
-                        {#if s.source.kind === "mob"}lvl {s.source.level[0]}{s.source.level[1] !== s.source.level[0] ? `–${s.source.level[1]}` : ""}{s.source.elite ? " elite" : ""}{:else}skill {s.source.level[0]}{/if}
-                        · {s.spawns} spawns
-                      </span>
-                    </span>
-                    <Money copper={s.perAction} />
-                  </li>
-                {/each}
-              </ul>
+              <SourceList sources={detail.sources} {ranks} bind:highlight />
             </div>
           </div>
         </div>
@@ -313,79 +281,6 @@
     gap: 1rem;
     padding: 1rem 2rem;
   }
-  .zone-strip {
-    display: grid;
-    gap: 0.5rem;
-  }
-  .zones {
-    list-style: none;
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 0.4rem;
-  }
-  .more {
-    justify-self: start;
-    padding: 0.2rem 0.4rem;
-    color: var(--muted);
-    font-size: 0.85rem;
-  }
-  .more:hover {
-    color: var(--gold);
-  }
-  .zones button {
-    position: relative;
-    width: 100%;
-    display: grid;
-    grid-template-columns: auto 1fr;
-    grid-template-areas: "rank name" "rank gph";
-    align-items: center;
-    column-gap: 0.6rem;
-    row-gap: 0.1rem;
-    padding: 0.45rem 0.7rem;
-    border-radius: 9px;
-    text-align: left;
-    overflow: hidden;
-    background: var(--panel);
-    border: 1px solid transparent;
-    transition: border-color 0.15s, background 0.15s;
-  }
-  .zones button:hover {
-    border-color: var(--line);
-  }
-  .zones button.selected {
-    border-color: var(--gold);
-    background: var(--panel-hi);
-  }
-  .rank {
-    grid-area: rank;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.85rem;
-  }
-  .name {
-    grid-area: name;
-    font-weight: 500;
-    font-size: 0.9rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .gph {
-    grid-area: gph;
-    font-size: 0.85rem;
-  }
-  .gph small {
-    color: var(--muted);
-    margin-left: 0.15em;
-  }
-  .bar {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    height: 2px;
-    background: linear-gradient(90deg, var(--gold), transparent);
-  }
-
   .detail {
     background: var(--panel);
     border: 1px solid var(--line);
@@ -400,34 +295,10 @@
     gap: 0.75rem 1.5rem;
     margin-bottom: 1rem;
   }
-  .workspace {
-    display: grid;
-    grid-template-columns: minmax(0, 1.55fr) minmax(20rem, 1fr);
-    gap: 1.25rem;
-  }
-  .side {
-    position: relative;
-  }
-  .side-scroll {
-    position: absolute;
-    inset: 0;
-    overflow-y: auto;
-    padding-right: 0.4rem;
-  }
-  .side-scroll h3:first-child {
-    margin-top: 0;
-  }
   h2 {
     font-family: var(--display);
     font-size: 1.5rem;
     color: var(--gold);
-  }
-  h3 {
-    margin: 1.5rem 0 0.6rem;
-    font-size: 0.75rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--muted);
   }
   .stats {
     display: flex;
@@ -449,96 +320,29 @@
   .stats strong {
     font-size: 1.15rem;
   }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-  }
-  th {
-    white-space: nowrap;
-    text-align: left;
-    color: var(--muted);
-    font-weight: 500;
-    font-size: 0.8rem;
-    padding: 0.3rem 0.5rem;
-  }
-  td {
-    padding: 0.3rem 0.4rem;
-    border-top: 1px solid var(--line);
-    font-size: 0.9rem;
-  }
-  .num,
-  th:not(:first-child) {
-    text-align: right;
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .item {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.55rem;
-  }
-  .item img {
-    width: 20px;
-    height: 20px;
-    border-radius: 4px;
-    border: 1px solid #000;
-  }
-  .sources {
-    list-style: none;
+  .workspace {
     display: grid;
-    gap: 0.15rem;
+    grid-template-columns: minmax(20rem, 1fr) minmax(0, 1.55fr);
+    grid-template-areas: "side map";
+    gap: 1.25rem;
   }
-  .sources li {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 0.7rem;
-    padding: 0.3rem 0.4rem;
-    border-radius: 6px;
+  .map-col {
+    grid-area: map;
   }
-  .source-name {
-    display: grid;
-    line-height: 1.25;
+  .side {
+    grid-area: side;
+    position: relative;
   }
-  .sources li:hover,
-  .sources li.lit {
-    background: var(--bg);
+  .side-scroll {
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;
+    padding-right: 0.4rem;
   }
-  .swatch {
-    display: block;
-    width: 13px;
-    height: 13px;
-    margin: 0 3px;
-  }
-  .swatch.node {
-    width: 16px;
-    height: 16px;
-    margin: 0 1px;
-  }
-  .sources a {
-    color: var(--text);
-  }
-  .meta {
-    color: var(--muted);
-    font-size: 0.78rem;
+  .side-scroll h3:first-child {
+    margin-top: 0;
   }
 
-  @media (max-width: 1200px) {
-    .zones {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 1000px) {
-    .workspace {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .side-scroll {
-      position: static;
-      overflow: visible;
-      padding-right: 0;
-    }
-  }
   .empty,
   .error {
     padding: 3rem 2rem;
@@ -547,12 +351,32 @@
   .error {
     color: #ff6b6b;
   }
+  .banner {
+    margin: 1rem 2rem 0;
+    padding: 0.6rem 1rem;
+    border: 1px solid rgb(255 107 107 / 0.4);
+    border-radius: 9px;
+    background: rgb(255 107 107 / 0.08);
+    color: #ffb4b4;
+    font-size: 0.9rem;
+  }
   footer {
     padding: 1rem 2rem 2rem;
     color: var(--muted);
     font-size: 0.8rem;
   }
 
+  @media (max-width: 1000px) {
+    .workspace {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "map" "side";
+    }
+    .side-scroll {
+      position: static;
+      overflow: visible;
+      padding-right: 0;
+    }
+  }
   @media (max-width: 860px) {
     header,
     main,
@@ -565,9 +389,6 @@
     .detail {
       padding: 1rem;
       overflow-x: auto;
-    }
-    .zones {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .rate {
       margin-left: 0;

@@ -22,13 +22,15 @@ The first `dev` or `build` generates `public/data/world.json` (about 4 MB). Run 
 | Which NPCs are not farmable (guards, Argent Dawn, goblin towns) | `data/sources/FactionTemplate.csv`, `Faction.csv` from wago.tools, plus pfQuest's friendly flag | Build time |
 | Zone maps | Wowhead Classic map images | Live in the browser |
 
-Downloads are cached in `$TMPDIR/skinner-box`.
+Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses are cached for 15 minutes with the Cache API.
 
 ## Scoring
 
 - A zone's value per kill or node is the spawn-weighted average over the mobs or nodes in that zone that pass the filters.
 - Gold per hour = kills or nodes per hour × expected loot × item value, plus coin for mobs.
-- An item sells at its current lowest ask minus the 5% AH cut. Units beyond the item's 24h sales volume per hour are valued at the vendor price. Soulbound items are always vendored.
+- An item sells at the lower of its cheapest listing and its average sale price over the last 24h, minus the 5% AH cut. This keeps a sold-out market with only overpriced listings left from inflating the value.
+- Units beyond the item's 24h sales volume per hour are valued at the vendor price. Soulbound items and items without sales are always vendored.
+- Shared loot tables (world drops) are stored once in `world.json` and rolled per source with their expected number of rolls.
 - Instances are not included: pfQuest has no open-world coordinates for them.
 
 ## Test

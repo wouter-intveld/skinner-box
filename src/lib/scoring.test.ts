@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AH_CUT, itemGoldPerHour, rankZones, unitValue, type MarketPrice, type Settings } from "./scoring";
+import { AH_CUT, itemGoldPerHour, rankZones, unitValue, zoneItems, type MarketPrice, type Settings } from "./scoring";
 import type { Item, World } from "./world";
 
 const item = (vendor: number, soulbound = false): Item => ({
@@ -50,11 +50,12 @@ const world: World = {
     { id: 2, name: "Poor" },
   ],
   items: { 100: item(0), 200: item(1) },
+  lootTables: { 7: [[100, 2]] },
   sources: [
-    { kind: "mob", id: 1, name: "Rich mob", level: [10, 12], elite: false, hostile: true, coin: 0, zones: [[1, 10]], loot: [[100, 1]] },
-    { kind: "mob", id: 2, name: "Poor mob", level: [10, 12], elite: false, hostile: true, coin: 5, zones: [[2, 10]], loot: [[200, 1]] },
-    { kind: "mob", id: 3, name: "Elite", level: [10, 12], elite: true, hostile: true, coin: 0, zones: [[2, 10]], loot: [[100, 50]] },
-    { kind: "herb", id: 4, name: "Herb", level: [50, 50], elite: false, hostile: false, coin: 0, zones: [[2, 1]], loot: [[100, 1]] },
+    { kind: "mob", id: 1, name: "Rich mob", level: [10, 12], elite: false, hostile: true, coin: 0, zones: [[1, 10]], loot: [[100, 1]], refs: [] },
+    { kind: "mob", id: 2, name: "Poor mob", level: [10, 12], elite: false, hostile: true, coin: 5, zones: [[2, 10]], loot: [[200, 1]], refs: [] },
+    { kind: "mob", id: 3, name: "Elite", level: [10, 12], elite: true, hostile: true, coin: 0, zones: [[2, 10]], loot: [[100, 50]], refs: [] },
+    { kind: "herb", id: 4, name: "Herb", skill: 50, zones: [[2, 1]], loot: [[100, 1]], refs: [] },
   ],
 };
 const prices = new Map<number, MarketPrice>([[100, { ask: 100, sold24: 100, vol24: 24 * 1000 }]]);
@@ -65,6 +66,18 @@ test("ranks zones by gold per hour from the sources a player can farm", () => {
   expect(ranked.map((z) => z.zone.name)).toEqual(["Rich", "Poor"]);
   expect(ranked[0].goldPerHour).toBeCloseTo(60 * 100 * (1 - AH_CUT));
   expect(ranked[1].goldPerHour).toBeCloseTo(60 * (5 + 1));
+});
+
+test("shared loot tables count with their expected rolls in zones and per kill", () => {
+  const shared: World = {
+    ...world,
+    zones: [{ id: 1, name: "Rich" }],
+    sources: [{ ...world.sources[0], loot: [], refs: [[7, 0.5]] }],
+  };
+  const [zone] = rankZones(shared, prices, settings);
+  expect(zoneItems(zone.yield, shared, prices, settings.actionsPerHour)[0].perHour).toBeCloseTo(60);
+  expect(zone.goldPerHour).toBeCloseTo(60 * 100 * (1 - AH_CUT));
+  expect(zone.sources[0].perAction).toBeCloseTo(100 * (1 - AH_CUT));
 });
 
 test("level, elite and gathering-skill filters drop sources", () => {

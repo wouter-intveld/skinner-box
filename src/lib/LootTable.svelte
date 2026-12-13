@@ -1,0 +1,77 @@
+<script lang="ts">
+  import Money from "./Money.svelte";
+  import type { ItemYield } from "./scoring";
+  import { hideTip, moveTip, showTip } from "./tooltip.svelte";
+  import { UNKNOWN_ICON, wowheadUrl } from "./urls";
+  import { QUALITY_COLORS } from "./world";
+
+  let { items, icons }: { items: ItemYield[]; icons: Map<number, string> } = $props();
+
+  const rate = (n: number) => (n < 0.1 ? "<0.1" : n.toFixed(n < 10 ? 1 : 0));
+</script>
+
+<table>
+  <thead><tr><th>Item</th><th>Per h</th><th>AH/h</th><th>Value/h</th></tr></thead>
+  <tbody>
+    {#each items as it (it.id)}
+      <tr>
+        <td>
+          <a
+            href={wowheadUrl("item", it.id)}
+            target="_blank"
+            rel="noreferrer"
+            class="item"
+            style:color={QUALITY_COLORS[it.item.quality]}
+            onmouseenter={(e) => showTip({ kind: "item", id: it.id }, e)}
+            onmousemove={moveTip}
+            onmouseleave={hideTip}
+          >
+            <img src={icons.get(it.id) ?? UNKNOWN_ICON} alt="" />
+            {it.item.name}
+          </a>
+        </td>
+        <td class="num">{rate(it.perHour)}</td>
+        <td class="num" class:muted={it.sold < it.perHour}>{it.sold > 0 ? rate(it.sold) : "vendor"}</td>
+        <td class="num"><Money copper={it.goldPerHour} /></td>
+      </tr>
+    {/each}
+  </tbody>
+</table>
+
+<style>
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th {
+    white-space: nowrap;
+    text-align: left;
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 0.8rem;
+    padding: 0.3rem 0.5rem;
+  }
+  td {
+    padding: 0.3rem 0.4rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.9rem;
+  }
+  .num,
+  th:not(:first-child) {
+    text-align: right;
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+  .item img {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    border: 1px solid #000;
+  }
+</style>

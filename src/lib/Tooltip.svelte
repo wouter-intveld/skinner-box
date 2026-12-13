@@ -1,8 +1,9 @@
 <script lang="ts">
   import Money from "./Money.svelte";
   import type { PriceBook } from "./prices";
-  import { fairPrice, unitValue } from "./scoring";
+  import { fairPrice, sourceLoot, unitValue } from "./scoring";
   import { tooltip } from "./tooltip.svelte";
+  import { UNKNOWN_ICON } from "./urls";
   import { QUALITY_COLORS, type Item, type World } from "./world";
 
   let { world, book }: { world: World; book: PriceBook } = $props();
@@ -27,17 +28,20 @@
 
   let width = $state(0);
   let height = $state(0);
-  const left = $derived(tooltip.x + 18 + width > window.innerWidth ? tooltip.x - width - 12 : tooltip.x + 18);
-  const top = $derived(Math.max(4, Math.min(tooltip.y + 12, window.innerHeight - height - 4)));
+  let viewportWidth = $state(0);
+  let viewportHeight = $state(0);
+  const left = $derived(tooltip.x + 18 + width > viewportWidth ? tooltip.x - width - 12 : tooltip.x + 18);
+  const top = $derived(Math.max(4, Math.min(tooltip.y + 12, viewportHeight - height - 4)));
 
   const itemType = (item: Item) =>
     item.cls === WEAPON_CLASS ? WEAPON[item.sub] : item.cls === ARMOR_CLASS ? ARMOR[item.sub] : undefined;
   const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);
-  const UNKNOWN_ICON = "https://wow.zamimg.com/images/wow/icons/small/inv_misc_questionmark.jpg";
   const odds = (n: number) => (n >= 1 ? `×${n.toFixed(1)}` : `${(n * 100).toFixed(n < 0.01 ? 2 : 1)}%`);
   const SOURCE_DROPS = 8;
   const LISTING_GAP = 1.25;
 </script>
+
+<svelte:window bind:innerWidth={viewportWidth} bind:innerHeight={viewportHeight} />
 
 {#if tooltip.tip}
   <div class="tooltip" style:left="{left}px" style:top="{top}px" bind:clientWidth={width} bind:clientHeight={height}>
@@ -87,7 +91,7 @@
       {/if}
     {:else}
       {@const { source: s, spawns, perAction } = tooltip.tip.share}
-      {@const drops = s.loot
+      {@const drops = sourceLoot(s, world)
         .map(([id, n]) => ({ id, n, item: world.items[id], value: n * unitValue(world.items[id], book.prices.get(id)) }))
         .sort((a, b) => b.value - a.value)}
       <p class="name" style:color={s.kind !== "mob" ? "#fff" : s.hostile ? "#ff2020" : "#ffd100"}>{s.name}</p>
@@ -95,7 +99,7 @@
         <p>Level {s.level[0]}{s.level[1] !== s.level[0] ? `-${s.level[1]}` : ""}{s.elite ? " (Elite)" : ""}</p>
         <p class="dim">{s.hostile ? "Hostile" : "Neutral"} · {spawns} spawns in this zone</p>
       {:else}
-        <p>Requires {s.kind === "herb" ? "Herbalism" : "Mining"}{s.level[0] ? ` (${s.level[0]})` : ""}</p>
+        <p>Requires {s.kind === "herb" ? "Herbalism" : "Mining"}{s.skill ? ` (${s.skill})` : ""}</p>
         <p class="dim">{spawns} nodes in this zone</p>
       {/if}
       <p class="money-line gold">Per {s.kind === "mob" ? "kill" : "node"}: <Money copper={perAction} /></p>
@@ -114,7 +118,7 @@
         </table>
         {#if drops.length > SOURCE_DROPS}<p class="dim">+{drops.length - SOURCE_DROPS} more drops</p>{/if}
       {/if}
-      {#if s.coin}<p class="money-line">Coin: <Money copper={s.coin} /></p>{/if}
+      {#if s.kind === "mob" && s.coin}<p class="money-line">Coin: <Money copper={s.coin} /></p>{/if}
     {/if}
   </div>
 {/if}

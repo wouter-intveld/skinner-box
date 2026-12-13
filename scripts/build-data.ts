@@ -1,8 +1,17 @@
 import { readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { csv, rows } from "./sql";
-import { expectedLoot, indexLoot, type LootRow } from "./loot";
-import { sourceKey, type Item, type Point, type Source, type World, type Zone, type ZoneSpawns } from "../src/lib/world";
+import { expectedLoot, indexLoot, type LootRow, type LootTable } from "./loot";
+import {
+  sourceKey,
+  type Item,
+  type Loot,
+  type Point,
+  type Source,
+  type World,
+  type Zone,
+  type ZoneSpawns,
+} from "../src/lib/world";
 
 const DUMP = "ClassicDB_1_12_1_z2815";
 const DUMP_URL = `https://raw.githubusercontent.com/cmangos/classic-db/master/Full_DB/${DUMP}.sql.gz`;
@@ -80,7 +89,7 @@ function lootRows(sql: string, table: string): LootRow[] {
 
 const round = (n: number) => Number(n.toPrecision(4));
 
-function toLoot(expected: Map<number, number>): Source["loot"] {
+function toLoot(expected: Map<number, number>): Loot {
   return [...expected].filter(([, n]) => n >= 0.0005).map(([item, n]) => [item, round(n)]);
 }
 
@@ -111,9 +120,24 @@ const peacefulTemplates = new Set(
 );
 
 const refs = indexLoot(lootRows(sql, "reference_loot_template"));
+const sharedTables = new Map<number, Loot>();
+const sharedTable = (ref: number) => {
+  if (!sharedTables.has(ref)) sharedTables.set(ref, toLoot(expectedLoot(refs, refs, ref)));
+  return sharedTables.get(ref)!;
+};
+function roll(table: LootTable, entry: number): Pick<Source, "loot" | "refs"> {
+  const shared = new Map<number, number>();
+  const loot = toLoot(expectedLoot(table, refs, entry, shared));
+  return {
+    loot,
+    refs: [...shared].filter(([ref]) => sharedTable(ref).length > 0).map(([ref, rolls]) => [ref, round(rolls)]),
+  };
+}
+
 const sources: Source[] = [];
 const points = new Map<string, Map<number, Point[]>>();
-const addSource = (source: Omit<Source, "zones">, where: Map<number, Point[]>) => {
+type WithoutZones<T> = T extends unknown ? Omit<T, "zones"> : never;
+const addSource = (source: WithoutZones<Source>, where: Map<number, Point[]>) => {
   sources.push({ ...source, zones: [...where].map(([zone, p]) => [zone, p.length]) });
   points.set(sourceKey(source), where);
 };
@@ -124,9 +148,9 @@ for (const t of rows(sql, "creature_template")) {
   const id = Number(t.Entry);
   const where = units.spawns.get(id);
   if (!where?.size || units.friendly.has(id) || peacefulTemplates.has(Number(t.Faction))) continue;
-  const loot = toLoot(expectedLoot(creatureLoot, refs, Number(t.LootId)));
+  const { loot, refs: tables } = roll(creatureLoot, Number(t.LootId));
   const coin = (Number(t.MinLootGold) + Number(t.MaxLootGold)) / 2;
-  if (loot.length === 0 && coin === 0) continue;
+  if (loot.length === 0 && tables.length === 0 && coin === 0) continue;
   addSource(
     {
       kind: "mob",
@@ -137,6 +161,7 @@ for (const t of rows(sql, "creature_template")) {
       hostile: hostileTemplates.has(Number(t.Faction)),
       coin,
       loot,
+      refs: tables,
     },
     where,
   );
@@ -157,18 +182,16 @@ for (const t of rows(sql, "gameobject_template")) {
   const gather = gatherSkill.get(Number(t.data0));
   const where = objectSpawns.get(Number(t.entry));
   if (Number(t.type) !== GAMEOBJECT_TYPE_CHEST || !gather || !where?.size) continue;
-  const loot = toLoot(expectedLoot(objectLoot, refs, Number(t.data1)));
-  if (loot.length === 0) continue;
+  const { loot, refs: tables } = roll(objectLoot, Number(t.data1));
+  if (loot.length === 0 && tables.length === 0) continue;
   addSource(
     {
       kind: gather.kind,
       id: Number(t.entry),
       name: String(t.name),
-      level: [gather.skill, gather.skill],
-      elite: false,
-      hostile: false,
-      coin: 0,
+      skill: gather.skill,
       loot,
+      refs: tables,
     },
     where,
   );
@@ -181,7 +204,11 @@ const zones: Zone[] = [...zoneIds]
   .sort((a, b) => a.name.localeCompare(b.name));
 for (const s of sources) s.zones = s.zones.filter(([zone]) => zoneNames.has(zone) && !BATTLEGROUNDS.has(zone));
 
-const used = new Set(sources.flatMap((s) => s.loot.map(([item]) => item)));
+const lootTables: Record<number, Loot> = {};
+for (const s of sources) for (const [ref] of s.refs) lootTables[ref] = sharedTable(ref);
+const used = new Set(
+  [...sources.map((s) => s.loot), ...Object.values(lootTables)].flatMap((loot) => loot.map(([item]) => item)),
+);
 const items: Record<number, Item> = {};
 for (const t of rows(sql, "item_template")) {
   const id = Number(t.entry);
@@ -215,7 +242,7 @@ for (const t of rows(sql, "item_template")) {
   };
 }
 
-const world: World = { source: `cmangos classic-db ${DUMP}, spawns from pfQuest`, zones, sources, items };
+const world: World = { source: `cmangos classic-db ${DUMP}, spawns from pfQuest`, zones, sources, lootTables, items };
 await Bun.write(OUT, JSON.stringify(world));
 
 await rm(SPAWNS_DIR, { recursive: true, force: true });
@@ -230,5 +257,5 @@ for (const zone of zones) {
 
 const count = (kind: string) => sources.filter((s) => s.kind === kind).length;
 console.log(
-  `${OUT}: ${zones.length} zones, ${count("mob")} mobs, ${count("herb")} herbs, ${count("ore")} ore nodes, ${used.size} items`,
+  `${OUT}: ${zones.length} zones, ${count("mob")} mobs, ${count("herb")} herbs, ${count("ore")} ore nodes, ${Object.keys(lootTables).length} shared loot tables, ${used.size} items`,
 );

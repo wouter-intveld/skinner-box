@@ -31,20 +31,29 @@ export function indexLoot(rows: LootRow[]): LootTable {
   return table;
 }
 
+/**
+ * Expected count of each item from one roll of `entry`. When `shared` is given,
+ * top-level references are not expanded but recorded there as
+ * referenceId -> expected rolls, so callers can store shared tables once.
+ */
 export function expectedLoot(
   table: LootTable,
   refs: LootTable,
   entry: number,
+  shared?: Map<number, number>,
   depth = 0,
 ): Map<number, number> {
   const out = new Map<number, number>();
-  const rows = (table.get(entry) ?? []).filter((r) => r.chance >= 0 && r.condition === 0);
   if (depth > 5) return out;
+  const rows = (table.get(entry) ?? []).filter((r) => r.chance >= 0 && r.condition === 0);
 
   const add = (row: LootRow, probability: number) => {
     if (probability <= 0) return;
-    if (row.minOrRef < 0) {
-      const sub = expectedLoot(refs, refs, -row.minOrRef, depth + 1);
+    if (row.minOrRef < 0 && shared) {
+      const ref = -row.minOrRef;
+      shared.set(ref, (shared.get(ref) ?? 0) + probability * row.max);
+    } else if (row.minOrRef < 0) {
+      const sub = expectedLoot(refs, refs, -row.minOrRef, undefined, depth + 1);
       for (const [item, n] of sub) out.set(item, (out.get(item) ?? 0) + n * probability * row.max);
     } else {
       const avg = (row.minOrRef + row.max) / 2;
@@ -55,7 +64,11 @@ export function expectedLoot(
   const groups = new Map<number, LootRow[]>();
   for (const row of rows) {
     if (row.group === 0) add(row, row.chance / 100);
-    else groups.set(row.group, [...(groups.get(row.group) ?? []), row]);
+    else {
+      const group = groups.get(row.group);
+      if (group) group.push(row);
+      else groups.set(row.group, [row]);
+    }
   }
   for (const group of groups.values()) {
     const explicit = group.filter((r) => r.chance > 0);

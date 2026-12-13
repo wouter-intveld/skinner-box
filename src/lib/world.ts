@@ -5,19 +5,32 @@ export interface Zone {
   name: string;
 }
 
-export interface Source {
-  kind: SourceKind;
+interface SourceBase {
   id: number;
   name: string;
-  /** Mob level range, or required gathering skill as [skill, skill]. */
-  level: [number, number];
+  zones: [zoneId: number, spawns: number][];
+  loot: Loot;
+  /** Shared loot tables this source rolls, with the expected number of rolls. */
+  refs: [tableId: number, rolls: number][];
+}
+
+export interface Mob extends SourceBase {
+  kind: "mob";
+  level: [min: number, max: number];
   elite: boolean;
   hostile: boolean;
   /** Average coin per kill, in copper. */
   coin: number;
-  zones: [zoneId: number, spawns: number][];
-  loot: [itemId: number, expectedCount: number][];
 }
+
+export interface GatherNode extends SourceBase {
+  kind: "herb" | "ore";
+  skill: number;
+}
+
+export type Source = Mob | GatherNode;
+
+export type Loot = [itemId: number, expectedCount: number][];
 
 export type Point = [x: number, y: number];
 
@@ -57,5 +70,6 @@ export interface World {
   source: string;
   zones: Zone[];
   sources: Source[];
+  lootTables: Record<number, Loot>;
   items: Record<number, Item>;
 }
