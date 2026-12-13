@@ -1,28 +1,24 @@
-import type { Settings } from "./scoring";
-import type { Target, TargetSort } from "./target";
+import { parsePrefs, type Prefs } from "./prefs";
 
 const KEY = "settings";
-const DEFAULTS: Settings = { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false, actionsPerHour: 60 };
-const DEFAULT_MARKET = "eu-2-111";
 
-const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-const savedTarget: Target | null =
-  typeof saved.target === "number" ? { kind: "item", id: saved.target } : (saved.target ?? null);
+// Storage can be missing or throw (privacy modes, quota, sandboxed frames); the app then runs on defaults.
+function readSaved(): string | null {
+  try {
+    return localStorage.getItem(KEY);
+  } catch (e) {
+    console.warn("Saved preferences unavailable", e);
+    return null;
+  }
+}
 
-export const prefs: {
-  settings: Settings;
-  marketKey: string;
-  target: Target | null;
-  targetSort: TargetSort;
-  targetMobs: boolean;
-} = $state({
-  settings: { ...DEFAULTS, ...saved.settings },
-  marketKey: saved.marketKey ?? DEFAULT_MARKET,
-  target: savedTarget,
-  targetSort: saved.targetSort ?? "spawns",
-  targetMobs: saved.targetMobs ?? false,
-});
+export const prefs: Prefs = $state(parsePrefs(readSaved()));
 
 export function savePrefs() {
-  localStorage.setItem(KEY, JSON.stringify(prefs));
+  const json = JSON.stringify(prefs);
+  try {
+    localStorage.setItem(KEY, json);
+  } catch (e) {
+    console.warn("Could not save preferences", e);
+  }
 }
