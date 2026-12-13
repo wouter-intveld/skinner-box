@@ -44,7 +44,14 @@
 <svelte:window bind:innerWidth={viewportWidth} bind:innerHeight={viewportHeight} />
 
 {#if tooltip.tip}
-  <div class="tooltip" style:left="{left}px" style:top="{top}px" bind:clientWidth={width} bind:clientHeight={height}>
+  <div
+    class="tooltip"
+    class:source={tooltip.tip.kind === "source"}
+    style:left="{left}px"
+    style:top="{top}px"
+    bind:clientWidth={width}
+    bind:clientHeight={height}
+  >
     {#if tooltip.tip.kind === "item"}
       {@const id = tooltip.tip.id}
       {@const item = world.items[id]}
@@ -150,6 +157,11 @@
       inset 0 0 0 2px rgb(120 120 140 / 0.35),
       0 4px 18px rgb(0 0 0 / 0.6);
   }
+  /* A fixed width lets the drop table give way at the item names, so long prices never push the
+     per-kill column outside the tooltip. */
+  .tooltip.source {
+    width: min(400px, calc(100vw - 16px));
+  }
   .title-row {
     display: flex;
     align-items: flex-start;
@@ -219,7 +231,8 @@
     border: 1px solid #000;
   }
   .drop-name {
-    max-width: 170px;
+    width: 100%;
+    max-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     padding-right: 10px !important;
