@@ -2,6 +2,7 @@
   import Money from "./Money.svelte";
   import type { PriceBook } from "./prices";
   import { fairPrice, sourceLoot, unitValue } from "./scoring";
+  import { TIP_MARGIN, tipLeft } from "./tipPosition";
   import { tooltip } from "./tooltip.svelte";
   import { formatOdds } from "./format";
   import { UNKNOWN_ICON } from "./urls";
@@ -31,7 +32,7 @@
   let height = $state(0);
   let viewportWidth = $state(0);
   let viewportHeight = $state(0);
-  const left = $derived(tooltip.x + 18 + width > viewportWidth ? tooltip.x - width - 12 : tooltip.x + 18);
+  const left = $derived(tipLeft(tooltip.x, width, viewportWidth));
   const top = $derived(Math.max(4, Math.min(tooltip.y + 12, viewportHeight - height - 4)));
 
   const itemType = (item: Item) =>
@@ -48,9 +49,10 @@
     class="tooltip"
     class:source={tooltip.tip.kind === "source"}
     style:left="{left}px"
+    style:--tip-room="{2 * TIP_MARGIN}px"
     style:top="{top}px"
-    bind:clientWidth={width}
-    bind:clientHeight={height}
+    bind:offsetWidth={width}
+    bind:offsetHeight={height}
   >
     {#if tooltip.tip.kind === "item"}
       {@const id = tooltip.tip.id}
@@ -141,7 +143,7 @@
   .tooltip {
     position: fixed;
     z-index: 100;
-    max-width: 400px;
+    max-width: min(400px, calc(100vw - var(--tip-room)));
     min-width: 180px;
     padding: 7px 10px 8px;
     pointer-events: none;
@@ -160,7 +162,7 @@
   /* A fixed width lets the drop table give way at the item names, so long prices never push the
      per-kill column outside the tooltip. */
   .tooltip.source {
-    width: min(400px, calc(100vw - 16px));
+    width: min(400px, calc(100vw - var(--tip-room)));
   }
   .title-row {
     display: flex;
