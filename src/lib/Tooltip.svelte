@@ -4,7 +4,7 @@
   import { coinOf, fairPrice, sourceLoot, unitValue } from "./scoring";
   import { TIP_MARGIN, tipLeft } from "./tipPosition";
   import { tooltip } from "./tooltip.svelte";
-  import { KIND_TEXT, formatOdds, formatPercent } from "./format";
+  import { KIND_TEXT, formatExpected, formatPercent } from "./format";
   import { UNKNOWN_ICON } from "./urls";
   import { QUALITY_COLORS, type Item, type World } from "./world";
 
@@ -128,14 +128,14 @@
       {#if drops.length}
         <table class="drops">
           <thead>
-            <tr><th colspan="2"></th><th>Chance</th><th>Each</th><th>Per {per}</th></tr>
+            <tr><th colspan="2"></th><th>Drops</th><th>Each</th><th>Per {per}</th></tr>
           </thead>
           <tbody>
             {#each drops.slice(0, SOURCE_DROPS) as d (d.id)}
               <tr>
                 <td><img src={book.icons.get(d.id) ?? UNKNOWN_ICON} alt="" /></td>
                 <td class="drop-name" style:color={QUALITY_COLORS[d.item.quality]}>{d.item.name}</td>
-                <td class="odds">{formatOdds(d.n)}</td>
+                <td class="odds">{formatExpected(d.n, per)}</td>
                 <td class="val each"><Money copper={d.each} /></td>
                 <td class="val"><Money copper={d.value} /></td>
               </tr>

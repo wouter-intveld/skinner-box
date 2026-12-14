@@ -11,7 +11,8 @@ export const KIND_TEXT: Record<SourceKind, { label: string; sources: string; act
 
 export const formatPercent = (n: number) => `${Math.round(n * 100)}%`;
 
-export const formatOdds = (n: number) => (n >= 1 ? `×${n.toFixed(1)}` : `${(n * 100).toFixed(n < 0.01 ? 2 : 1)}%`);
+/** An expected item count for one action: "0.62 per kill", "2.5 per node". */
+export const formatExpected = (n: number, action: string) => `${n < 0.01 ? "<0.01" : Number(n.toFixed(2))} per ${action}`;
 
 /** Compact money for chart axes: "1g 20s", "45s", "12c". */
 export function shortCopper(copper: number): string {

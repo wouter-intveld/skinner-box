@@ -9,7 +9,7 @@
   import { fetchHistory, type HistoryRange, type PriceHistory } from "./history";
   import Workspace from "./Workspace.svelte";
   import ZoneMap from "./ZoneMap.svelte";
-  import { KIND_TEXT, describeSource, describeSpawns, formatOdds } from "./format";
+  import { KIND_TEXT, describeSource, describeSpawns, formatExpected } from "./format";
   import { encodeFarmQuery, type FarmView } from "./farmView";
   import type { RankedView } from "./farmView";
   import { isPlainClick, type TargetFarmView } from "./navigation.svelte";
@@ -255,7 +255,7 @@
                 {#if url}<a href={url} target="_blank" rel="noreferrer">{s.source.name}</a>{:else}<span>{s.source.name}</span>{/if}
                 <span class="meta">{describeSource(s.source)}</span>
                 <span class="meta">{describeSpawns(s.source, s.spawns)}</span>
-                <span class="odds">{formatOdds(s.perAction)}</span>
+                <span class="odds">{formatExpected(s.perAction, KIND_TEXT[s.source.kind].action)}</span>
               </li>
             {/each}
           </ul>
