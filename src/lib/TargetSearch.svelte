@@ -61,7 +61,7 @@
 <div class="search">
   <input
     type="search"
-    placeholder="Target farm: search an item or mob…"
+    placeholder="Search for an item or mob…"
     bind:value={query}
     oninput={() => {
       open = true;
@@ -102,7 +102,10 @@
 <style>
   .search {
     position: relative;
-    min-width: 18rem;
+    flex: auto;
+    width: 18rem;
+    min-width: 0;
+    max-width: 25rem;
   }
   input {
     width: 100%;
