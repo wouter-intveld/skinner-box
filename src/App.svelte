@@ -16,12 +16,13 @@
   import { FavoriteList, browserFavorites, setFavorites } from "./lib/favorites.svelte";
   import { encodeFarmQuery, type FarmFilter, type FarmNotice } from "./lib/farmView";
   import { market } from "./lib/market.svelte";
-  import { Navigation, browserHistory, editFilter, fitsSaved, targetView, withKind } from "./lib/navigation.svelte";
+  import { Navigation, browserHistory, editFilter, targetView, withKind } from "./lib/navigation.svelte";
   import { DEFAULT_MARKET, LIMITS } from "./lib/prefs";
   import { validMarketKey } from "./lib/prices";
   import { itemYields, priceZones, sourceShares, sourceValuer, zoneYields, type ZoneResult } from "./lib/scoring";
-  import { SESSION_PRESETS, forSession, formatCount, parseMinutes } from "./lib/session";
-  import { prefs, savePrefs } from "./lib/settings.svelte";
+  import { createMinutesField } from "./lib/minutesField.svelte";
+  import { SESSION_PRESETS, forSession, formatCount } from "./lib/session";
+  import { createSettings } from "./lib/settings.svelte";
   import type { Target, TargetSort } from "./lib/target";
   import { sourceKey, type SourceKind, type World } from "./lib/world";
 
@@ -38,11 +39,11 @@
     "unavailable-zone": "The chosen zone is not among these results, so the best zone is shown.",
   };
 
-  const settings = prefs.settings;
+  const { live, saved, set, saveFilterEdit, saveTarget } = createSettings();
   let highlight: string | undefined = $state();
 
   // Links and history decide what this tab shows; only deliberate edits below also change saved preferences.
-  const nav = new Navigation(browserHistory(), () => prefs);
+  const nav = new Navigation(browserHistory(), saved);
   $effect(() => nav.listen());
   // Saved farms are a separate list in this browser, so opening one changes the view and never the preferences.
   const favorites = setFavorites(new FavoriteList(browserFavorites()));
@@ -53,8 +54,6 @@
   // Loaded once and never mutated, so it needs no deep proxies.
   let world: World | undefined = $state.raw();
   let loadError: string | undefined = $state();
-
-  $effect(savePrefs);
 
   async function loadWorld(): Promise<World> {
     const res = await fetch("/data/world.json");
@@ -73,13 +72,13 @@
   // A saved key can outlive its house; without any listed house the saved key stays for when they return.
   async function loadMarkets() {
     const markets = await market.loadMarkets();
-    const key = markets && validMarketKey(prefs.marketKey, markets, DEFAULT_MARKET);
-    if (key) prefs.marketKey = key;
+    const key = markets && validMarketKey(live.marketKey, markets, DEFAULT_MARKET);
+    if (key && key !== live.marketKey) set("marketKey", key);
   }
   loadMarkets();
 
   $effect(() => {
-    market.load(prefs.marketKey);
+    market.load(live.marketKey);
   });
   const listError = $derived(market.list.status === "failed" ? market.list.message : undefined);
   const noHouses = $derived(market.markets?.length === 0);
@@ -89,7 +88,7 @@
 
   const yields = $derived(world && filter ? zoneYields(world, filter) : []);
   const ranked: ZoneResult[] = $derived(
-    world && book ? priceZones(yields, world, book.prices, settings.actionsPerHour) : [],
+    world && book ? priceZones(yields, world, book.prices, live.actionsPerHour) : [],
   );
   // The breakdowns below hang off the zone id and yield, not the ranked row, so a new
   // farming rate re-ranks zones without revaluing the selected zone's sources.
@@ -103,51 +102,47 @@
   const detailSources = $derived(detailYield && value ? sourceShares(detailYield.sources, value) : []);
   const detailItems = $derived(
     detailYield && world && book
-      ? itemYields(detailYield.unitsPerAction, world, book.prices, settings.actionsPerHour).slice(0, SHOWN_ITEMS)
+      ? itemYields(detailYield.unitsPerAction, world, book.prices, live.actionsPerHour).slice(0, SHOWN_ITEMS)
       : [],
   );
   const ranks = $derived(new Map(detailSources.slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
-  const verb = $derived(KINDS.find((k) => k.kind === (filter?.kind ?? settings.kind))!.verb);
+  const verb = $derived(KINDS.find((k) => k.kind === filter?.kind)?.verb);
 
-  const targetHref = (target: Target) => encodeFarmQuery(targetView(target, prefs, view));
+  const targetHref = (target: Target) => encodeFarmQuery(targetView(target, live, view));
 
   function chooseTarget(target: Target) {
-    const next = targetView(target, prefs, view);
+    const next = targetView(target, live, view);
     if (next === view) return;
-    prefs.target = target;
+    saveTarget(target);
     nav.go(next);
   }
 
   function backToZones() {
-    prefs.target = null;
-    nav.go(nav.back);
+    nav.go(nav.backFrom(saveTarget(null)));
   }
 
   function switchKind(kind: SourceKind) {
-    if (view?.view !== "ranked") return;
-    const next = withKind(view, kind, prefs);
-    if (next === view) return;
-    settings.kind = kind;
-    nav.go(next);
+    if (view?.view !== "ranked" || view.filter.kind === kind) return;
+    nav.go(withKind(view, kind, saveFilterEdit({ kind })));
   }
 
   function edit(change: Partial<FarmFilter>) {
     if (view?.view !== "ranked") return;
     const next = editFilter(view.filter, change);
     if (!next) return;
-    if (fitsSaved(prefs, change)) Object.assign(settings, change);
+    saveFilterEdit(change);
     nav.edit({ ...view, filter: next });
   }
 
   function setSort(sort: TargetSort) {
     if (view?.view !== "item") return;
-    prefs.targetSort = sort;
+    set("targetSort", sort);
     nav.edit({ ...view, sort });
   }
 
   function setMobs(mobs: boolean) {
     if (view?.view !== "item") return;
-    prefs.targetMobs = mobs;
+    set("targetMobs", mobs);
     nav.edit({ ...view, mobs });
   }
 
@@ -156,41 +151,22 @@
     input.value = String(value);
   }
 
-  const minutes = $derived(prefs.sessionMinutes);
-  let customSession = $state(!SESSION_PRESETS.includes(prefs.sessionMinutes));
-  let sessionError: string | undefined = $state();
+  const minutes = $derived(live.sessionMinutes);
+  let customSession = $state(!SESSION_PRESETS.includes(live.sessionMinutes));
+  const sessionField = createMinutesField(() => live.sessionMinutes, (m) => set("sessionMinutes", m));
+  const sessionError = $derived(sessionField.error);
   let customInput: HTMLInputElement | undefined = $state();
 
   function chooseSession(m: number) {
-    prefs.sessionMinutes = m;
+    set("sessionMinutes", m);
     customSession = false;
-    sessionError = undefined;
+    sessionField.reset();
   }
 
   async function openCustom() {
     customSession = true;
     await tick();
     customInput?.select();
-  }
-
-  // Typed minutes apply on Enter or blur; rejected input keeps the last valid length until fixed or Escape.
-  function commitSession(input: HTMLInputElement) {
-    const m = parseMinutes(input.value);
-    if (m === undefined) {
-      sessionError = `Enter whole minutes from ${LIMITS.sessionMinutes.min} to ${LIMITS.sessionMinutes.max}`;
-      return;
-    }
-    sessionError = undefined;
-    prefs.sessionMinutes = m;
-    input.value = String(m);
-  }
-
-  function sessionKey(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
-    if (e.key === "Enter") commitSession(e.currentTarget);
-    else if (e.key === "Escape") {
-      e.currentTarget.value = String(prefs.sessionMinutes);
-      sessionError = undefined;
-    }
   }
 
   const age = (t: number) => `${Math.max(0, Math.round((Date.now() - t) / 60000))} min ago`;
@@ -212,7 +188,7 @@
   {/if}
   <label class="market">
     <span>Auction house</span>
-    <select bind:value={prefs.marketKey} disabled={market.groups.length === 0}>
+    <select value={live.marketKey} onchange={(e) => set("marketKey", e.currentTarget.value)} disabled={market.groups.length === 0}>
       {#each market.groups as group (group.label)}
         <optgroup label={group.label}>
           {#each group.options as option (option.key)}
@@ -249,8 +225,8 @@
   {/if}
   {/if}
   <label class="rate">
-    {settings.actionsPerHour} {view && view.view !== "ranked" ? "kills or nodes" : verb}/hour
-    <input type="range" min={LIMITS.actionsPerHour.min} max={LIMITS.actionsPerHour.max} step={LIMITS.actionsPerHour.step} bind:value={settings.actionsPerHour} />
+    {live.actionsPerHour} {view && view.view !== "ranked" ? "kills or nodes" : verb}/hour
+    <input type="range" min={LIMITS.actionsPerHour.min} max={LIMITS.actionsPerHour.max} step={LIMITS.actionsPerHour.step} value={live.actionsPerHour} oninput={(e) => set("actionsPerHour", e.currentTarget.valueAsNumber)} />
   </label>
   <div class="session">
     <span id="session-label">Session</span>
@@ -273,8 +249,9 @@
           aria-label="Custom session length in minutes"
           aria-invalid={sessionError ? "true" : undefined}
           aria-describedby={sessionError ? "session-error" : undefined}
-          onkeydown={sessionKey}
-          onblur={(e) => commitSession(e.currentTarget)}
+          oninput={(e) => sessionField.input(e.currentTarget)}
+          onkeydown={sessionField.key}
+          onblur={(e) => sessionField.blur(e.currentTarget)}
         />
         min
       </label>
@@ -287,7 +264,7 @@
   <button class="retry" disabled={market.retrying} onclick={loadMarkets}>{market.retrying ? "Retrying…" : "Retry"}</button>
 {/snippet}
 {#snippet retryPrices()}
-  <button class="retry" onclick={() => market.load(prefs.marketKey, { retry: true })}>Retry</button>
+  <button class="retry" onclick={() => market.load(live.marketKey, { retry: true })}>Retry</button>
 {/snippet}
 
 <!-- Banners describe prices on screen, so they only show alongside rankings or the target view. -->
@@ -339,7 +316,7 @@
       houses={loaded?.houses ?? []}
       {view}
       back={nav.back}
-      actionsPerHour={settings.actionsPerHour}
+      actionsPerHour={live.actionsPerHour}
       sessionMinutes={minutes}
       {targetHref}
       ongo={(next) => nav.go(next)}
@@ -373,7 +350,7 @@
           <div class="figures">
             <div class="stats">
               <div><span>Per hour</span><strong><Money copper={detail.goldPerHour} /></strong></div>
-              <div><span>Per {verb === "kills" ? "kill" : "node"}</span><strong><Money copper={detail.goldPerHour / settings.actionsPerHour} /></strong></div>
+              <div><span>Per {verb === "kills" ? "kill" : "node"}</span><strong><Money copper={detail.goldPerHour / live.actionsPerHour} /></strong></div>
               {#if detail.coinPerHour > 0}<div><span>Of which coin</span><strong><Money copper={detail.coinPerHour} /></strong></div>{/if}
               <div><span>Spawns</span><strong>{detail.spawns}</strong></div>
             </div>
@@ -381,7 +358,7 @@
               <span class="period">Expected in {minutes} min</span>
               <div><span>Earnings</span><strong><Money copper={forSession(detail.goldPerHour, minutes)} /></strong></div>
               {#if detail.coinPerHour > 0}<div><span>Of which coin</span><strong><Money copper={forSession(detail.coinPerHour, minutes)} /></strong></div>{/if}
-              <div><span>{verb === "kills" ? "Kills" : "Nodes"}</span><strong>{formatCount(forSession(settings.actionsPerHour, minutes))}</strong></div>
+              <div><span>{verb === "kills" ? "Kills" : "Nodes"}</span><strong>{formatCount(forSession(live.actionsPerHour, minutes))}</strong></div>
             </div>
           </div>
         </div>

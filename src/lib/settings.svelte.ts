@@ -1,29 +1,58 @@
+import type { FarmFilter } from "./farmView";
+import { fitsSaved } from "./navigation.svelte";
 import { parsePrefs, type Prefs } from "./prefs";
+import type { Target } from "./target";
 
 const KEY = "settings";
 
-// Storage can be missing or throw (privacy modes, quota, sandboxed frames); the app then runs on defaults.
-function readSaved(): string | null {
-  try {
-    return localStorage.getItem(KEY);
-  } catch (e) {
-    console.warn("Saved preferences unavailable", e);
-    return null;
+// Accessing localStorage itself can throw in a sandboxed frame.
+export function createSettings(storage: Pick<Storage, "getItem" | "setItem"> = {
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+}) {
+  function read(): Prefs | undefined {
+    try {
+      return parsePrefs(storage.getItem(KEY));
+    } catch (e) {
+      console.warn("Saved preferences unavailable", e);
+      return undefined;
+    }
   }
-}
 
-export const prefs: Prefs = $state(parsePrefs(readSaved()));
+  const saved = () => read() ?? parsePrefs(null);
+  // Navigation owns the current farm. Only these tab inputs survive a view change.
+  const { marketKey, sessionMinutes, targetSort, targetMobs, settings: { actionsPerHour } } = saved();
+  const live = $state({ marketKey, sessionMinutes, targetSort, targetMobs, actionsPerHour });
 
-// Opening a link or moving through history leaves prefs as they were read, so only a deliberate edit writes.
-let stored = JSON.stringify(prefs);
-
-export function savePrefs() {
-  const json = JSON.stringify(prefs);
-  if (json === stored) return;
-  try {
-    localStorage.setItem(KEY, json);
-    stored = json;
-  } catch (e) {
-    console.warn("Could not save preferences", e);
+  // Return the same snapshot for navigation decisions. Never overwrite preferences we could not read.
+  function update(merge: (latest: Prefs) => Prefs): Prefs {
+    const latest = read();
+    if (!latest) return parsePrefs(null);
+    const next = merge(latest);
+    const json = JSON.stringify(next);
+    if (json !== JSON.stringify(latest)) {
+      try {
+        storage.setItem(KEY, json);
+      } catch (e) {
+        console.warn("Could not save preferences", e);
+      }
+    }
+    return next;
   }
+
+  function set<K extends keyof typeof live>(key: K, value: (typeof live)[K]) {
+    update((latest) => key === "actionsPerHour"
+      ? { ...latest, settings: { ...latest.settings, [key]: value } }
+      : { ...latest, [key]: value });
+    live[key] = value;
+  }
+
+  function saveFilterEdit(change: Partial<FarmFilter>) {
+    return update((latest) => fitsSaved(latest, change)
+      ? { ...latest, settings: { ...latest.settings, ...change } }
+      : latest);
+  }
+
+  const saveTarget = (target: Target | null) => update((latest) => ({ ...latest, target }));
+  return { live, saved, set, saveFilterEdit, saveTarget };
 }

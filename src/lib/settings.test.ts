@@ -1,34 +1,47 @@
-import { afterAll, expect, test } from "bun:test";
-import type { HistoryPort } from "./navigation.svelte";
+import { beforeEach, expect, test } from "bun:test";
+import { encodeFarmQuery, parseFarmQuery } from "./farmView";
+import { Navigation, editFilter, savedView, withKind, type HistoryPort } from "./navigation.svelte";
+import { parsePrefs } from "./prefs";
+import { priceZones, zoneYields } from "./scoring";
+import { forSession } from "./session";
+import { createSettings } from "./settings.svelte";
+import { mob } from "./testFixtures";
 import type { World } from "./world";
 
 // An older saved blob: a numeric target and no sort fields. Rewriting it in the current shape would be a write.
 const SEED = JSON.stringify({ settings: { kind: "mob", minLevel: 55, maxLevel: 60, actionsPerHour: 75 }, target: 2589 });
 const writes: string[] = [];
-const store = new Map([["settings", SEED]]);
+let reads = 0;
+const store = new Map<string, string>();
 const storage = {
-  getItem: (key: string) => store.get(key) ?? null,
+  getItem(key: string) {
+    reads++;
+    return store.get(key) ?? null;
+  },
   setItem: (key: string, value: string) => {
     writes.push(value);
     store.set(key, value);
   },
 };
-// settings.svelte reads storage when it loads, so the fake must be in place before the import.
-Object.assign(globalThis, { localStorage: storage });
-const { prefs, savePrefs } = await import("./settings.svelte");
-const { Navigation } = await import("./navigation.svelte");
-afterAll(() => Reflect.deleteProperty(globalThis, "localStorage"));
+let tab: ReturnType<typeof createSettings>;
+beforeEach(() => {
+  store.clear();
+  store.set("settings", SEED);
+  tab = createSettings(storage);
+  writes.length = 0;
+  reads = 0;
+});
 
-const world = {
+const world: World = {
   source: "test",
   zones: [{ id: 618, name: "Winterspring" }],
-  sources: [{ kind: "mob", id: 7443, name: "mob", zones: [[618, 4]], loot: [], refs: [], level: [55, 56], elite: false, hostile: true, coin: 0 }],
+  sources: [mob(7443)],
   lootTables: {},
-  items: { 2589: {} },
-} as unknown as World;
+  items: {},
+};
 
-test("opening a link and moving through history write nothing; a deliberate edit writes once", () => {
-  const entries = [{ search: "?kind=mob&min=1&max=30&elites=0", state: null as unknown }, { search: "?mob=7443&zone=618", state: null as unknown }];
+function openTarget(search = "?mob=7443&zone=618") {
+  const entries = [{ search: "?kind=mob&min=1&max=30&elites=0", state: null as unknown }, { search, state: null as unknown }];
   let index = 1;
   let onpop = () => {};
   const port: HistoryPort = {
@@ -42,21 +55,167 @@ test("opening a link and moving through history write nothing; a deliberate edit
     replace: (search, state) => (entries[index] = { search, state }),
     listen: (listener) => ((onpop = listener), () => {}),
   };
-  const nav = new Navigation(port, () => prefs);
+  const nav = new Navigation(port, tab.saved);
   nav.listen();
-  savePrefs();
+  return { nav, back: () => { index = 0; onpop(); } };
+}
+
+test("opening a link and moving through history write nothing; a deliberate edit writes once", () => {
+  const { nav, back } = openTarget();
   nav.setWorld(world);
-  savePrefs();
-  index = 0;
-  onpop();
-  savePrefs();
+  back();
   expect(nav.view?.view).toBe("ranked");
   expect(writes).toEqual([]);
   expect(store.get("settings")).toBe(SEED);
 
-  prefs.targetSort = "rate";
-  savePrefs();
-  savePrefs();
+  tab.set("targetSort", "rate");
+  tab.set("targetSort", "rate");
   expect(writes).toHaveLength(1);
   expect(JSON.parse(writes[0])).toMatchObject({ targetSort: "rate", target: { kind: "item", id: 2589 } });
 });
+
+/** Replaces the stored preferences the way a save in another tab would, without this tab noticing. */
+function savedElsewhere(settings: object, fields: object = {}) {
+  const json = JSON.stringify({ ...parsePrefs(SEED), ...fields, settings });
+  store.set("settings", json);
+  return json;
+}
+
+test("duration alone halves totals without importing another tab's rate or changing the winning zone", () => {
+  const farms: World = {
+    ...world,
+    zones: [...world.zones, { id: 2, name: "Coin" }],
+    sources: [{ ...mob(1), loot: [[1, 1]] }, { ...mob(2), zones: [[2, 1]], coin: 50 }],
+    items: { 1: { name: "Cloth", quality: 1, vendor: 0, soulbound: false, bonding: 0, unique: false, cls: 0,
+      sub: 0, slot: 0, level: 1, requiredLevel: 0, armor: 0, block: 0, speed: 0, stats: [], resistances: [],
+      durability: 0, bagSlots: 0, randomEnchant: false, description: "" } },
+  };
+  const yields = zoneYields(farms, parsePrefs(null).settings);
+  const prices = new Map([[1, { ask: 100, sold24: 100, vol24: 960 }]]);
+  const hourly = () => priceZones(yields, farms, prices, tab.live.actionsPerHour).map(z => [z.zone.id, z.goldPerHour]);
+  const before = hourly();
+  expect(before).toEqual([[618, 3800], [2, 3750]]);
+  const newer = JSON.parse(savedElsewhere({ ...parsePrefs(SEED).settings, actionsPerHour: 120 }));
+
+  tab.set("sessionMinutes", 30);
+
+  expect(reads).toBe(1);
+  expect(writes).toEqual([JSON.stringify({ ...newer, sessionMinutes: 30 })]);
+  expect(hourly()).toEqual(before);
+  expect(tab.live.actionsPerHour).toBe(75);
+  expect(hourly().map(([, gold]) => forSession(gold, tab.live.sessionMinutes))).toEqual([1900, 1875]);
+});
+
+test("bare startup reads the current saved range without a preceding local edit", () => {
+  savedElsewhere({ minLevel: 20, maxLevel: 40 }, { target: null });
+  const { nav } = openTarget("");
+  nav.setWorld(world);
+  expect(nav.view && encodeFarmQuery(nav.view)).toBe(SAVED);
+  expect(writes).toEqual([]);
+});
+
+test("direct Back reads the current saved range even after its first render", () => {
+  const { nav } = openTarget();
+  nav.setWorld(world);
+  expect(encodeFarmQuery(nav.back)).toBe("?kind=mob&min=55&max=60&elites=0");
+  savedElsewhere({ minLevel: 20, maxLevel: 40 });
+  expect(encodeFarmQuery(nav.back)).toBe(SAVED);
+  expect(writes).toEqual([]);
+});
+
+test("switching kind uses the latest saved levels even without a local filter edit", () => {
+  const herbs = parseFarmQuery("?kind=herb&skill=150")?.view;
+  if (herbs?.view !== "ranked") throw new Error("expected herbs");
+  savedElsewhere({ kind: "herb", minLevel: 20, maxLevel: 40 });
+  expect(encodeFarmQuery(withKind(herbs, "mob", tab.saveFilterEdit({ kind: "mob" })))).toBe(SAVED);
+  expect(reads).toBe(1);
+});
+
+test("linked max 40 stays local against 55-60 and max 58 saves only the maximum", () => {
+  savedElsewhere({ minLevel: 20, maxLevel: 60 });
+  tab = createSettings(storage);
+  const { nav, back } = openTarget();
+  nav.setWorld(world);
+  back();
+  const latest = savedElsewhere({ ...parsePrefs(SEED).settings, minLevel: 55 }, { sessionMinutes: 30 });
+  function edit(maxLevel: number) {
+    const view = nav.view;
+    if (view?.view !== "ranked") throw new Error("expected ranked view");
+    const filter = editFilter(view.filter, { maxLevel });
+    if (!filter) throw new Error("expected valid edit");
+    tab.saveFilterEdit({ maxLevel });
+    nav.edit({ ...view, filter });
+    expect(nav.view && encodeFarmQuery(nav.view)).toBe(`?kind=mob&min=1&max=${maxLevel}&elites=0`);
+  }
+  edit(40);
+  expect(writes).toEqual([]);
+  expect(store.get("settings")).toBe(latest);
+  edit(58);
+  expect(writes).toEqual([latest.replace('"maxLevel":60', '"maxLevel":58')]);
+  expect(tab.live.sessionMinutes).toBe(60);
+});
+
+test("an edit that does not fit the latest saved range writes nothing, though it fits the range this tab read", () => {
+  expect(tab.saved().settings).toMatchObject({ minLevel: 55, maxLevel: 60 });
+  const latest = savedElsewhere({ kind: "mob", minLevel: 58, maxLevel: 60, actionsPerHour: 75 }, { target: null });
+
+  tab.saveFilterEdit({ maxLevel: 57 });
+
+  expect(writes).toHaveLength(0);
+  expect(store.get("settings")).toBe(latest);
+  expect(encodeFarmQuery(savedView(tab.saved()))).toBe("?kind=mob&min=58&max=60&elites=0");
+});
+
+test("an edit that fits the latest saved range changes only the edited field", () => {
+  const before = JSON.parse(savedElsewhere(
+    { kind: "herb", minLevel: 50, maxLevel: 60, skill: 225, elites: true, actionsPerHour: 100 },
+    { marketKey: "eu-2-999", sessionMinutes: 30 },
+  ));
+
+  tab.saveFilterEdit({ maxLevel: 58 });
+
+  const expected = { ...before, settings: { ...before.settings, maxLevel: 58 } };
+  expect(JSON.parse(store.get("settings") ?? "null")).toEqual(expected);
+  expect(writes).toHaveLength(1);
+  expect(reads).toBe(1);
+  expect(tab.saved()).toEqual(expected);
+  expect(tab.live).toMatchObject({ actionsPerHour: 75, marketKey: "eu-2-111", sessionMinutes: 60 });
+});
+
+function acceptLowerMaximum() {
+  savedElsewhere({ minLevel: 20, maxLevel: 60 }, { target: null });
+  tab.saveFilterEdit({ maxLevel: 40 });
+}
+
+const SAVED = "?kind=mob&min=20&max=40&elites=0";
+
+test("switching Herbs to Mobs restores the accepted saved range", () => {
+  const linked = parseFarmQuery("?kind=mob&min=1&max=30&elites=0")?.view;
+  if (linked?.view !== "ranked") throw new Error("expected a ranked link");
+  acceptLowerMaximum();
+  const herbs = withKind(linked, "herb", tab.saveFilterEdit({ kind: "herb" }));
+  const mobs = withKind(herbs, "mob", tab.saveFilterEdit({ kind: "mob" }));
+  expect(encodeFarmQuery(mobs)).toBe(SAVED);
+  expect(parseFarmQuery(SAVED)).toEqual({ view: mobs, notices: [] });
+});
+
+test("Back to zones from a direct target restores the accepted saved range after reload", () => {
+  const { nav } = openTarget();
+  nav.setWorld(world);
+  acceptLowerMaximum();
+  const href = encodeFarmQuery(nav.back);
+  expect(href).toBe(SAVED);
+  expect(parseFarmQuery(href)).toEqual({ view: nav.back, notices: [] });
+});
+
+for (const source of ["empty", "legacy"]) {
+  test(`re-entering max 60 leaves ${source} storage untouched`, () => {
+    if (source === "empty") store.delete("settings");
+    const raw = store.get("settings");
+    tab.saveFilterEdit({ maxLevel: 60 });
+    expect(reads).toBe(1);
+    expect(writes).toEqual([]);
+    expect(store.get("settings")).toBe(raw);
+    expect(tab.saved()).toEqual(parsePrefs(raw ?? null));
+  });
+}
