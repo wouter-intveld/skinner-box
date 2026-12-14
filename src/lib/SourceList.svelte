@@ -10,15 +10,34 @@
     sources,
     ranks,
     highlight = $bindable(),
-  }: { sources: SourceShare[]; ranks: Map<string, number>; highlight: string | undefined } = $props();
+    onselect,
+  }: {
+    sources: SourceShare[];
+    ranks: Map<string, number>;
+    highlight: string | undefined;
+    /** Called with a mob id; nodes cannot be a target. */
+    onselect?: (mob: number) => void;
+  } = $props();
 
   const SHOWN = 15;
+
+  // The name link keeps opening Wowhead; the rest of a mob row opens the target farm.
+  function select(e: MouseEvent, s: SourceShare) {
+    if (s.source.kind === "mob" && !(e.target as Element).closest("a")) onselect?.(s.source.id);
+  }
 </script>
 
 <ul>
   {#each sources.slice(0, SHOWN) as s (sourceKey(s.source))}
     {@const key = sourceKey(s.source)}
-    <li class:lit={highlight === key} onmouseenter={() => (highlight = key)} onmouseleave={() => (highlight = undefined)}>
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <li
+      class:lit={highlight === key}
+      class:selectable={onselect && s.source.kind === "mob"}
+      onmouseenter={() => (highlight = key)}
+      onmouseleave={() => (highlight = undefined)}
+      onclick={(e) => select(e, s)}
+    >
       <span class="swatch" class:node={s.source.kind !== "mob"}><Pin source={s.source} rank={ranks.get(key)} /></span>
       <span class="name">
         <a href={wowheadUrl(s.source.kind === "mob" ? "npc" : "object", s.source.id)} target="_blank" rel="noreferrer">
@@ -48,6 +67,9 @@
   li:hover,
   li.lit {
     background: var(--bg);
+  }
+  .selectable {
+    cursor: pointer;
   }
   .name {
     display: grid;

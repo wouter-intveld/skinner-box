@@ -227,7 +227,7 @@
             <h3>Best loot</h3>
             <LootTable items={detailItems} {icons} onselect={(id) => (prefs.target = { kind: "item", id })} />
             <h3>{settings.kind === "mob" ? "Mobs" : "Nodes"} here</h3>
-            <SourceList sources={detailSources} {ranks} bind:highlight />
+            <SourceList sources={detailSources} {ranks} bind:highlight onselect={(id) => (prefs.target = { kind: "mob", id })} />
           {/snippet}
         </Workspace>
       </article>
