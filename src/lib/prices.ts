@@ -39,11 +39,87 @@ export interface Overview {
   items: { id: number; icon: string | null; o: (number | null)[] }[];
 }
 
+/** Turns a decoded JSON body into its format, or throws when the body has another shape. */
+export type Parse<T> = (raw: unknown) => T;
+
+const shapeError = (expected: string, got: unknown) => new TypeError(`expected ${expected}, got ${JSON.stringify(got)}`);
+
+export function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw shapeError("an object", value);
+  return value as Record<string, unknown>;
+}
+
+export function list(value: unknown): unknown[] {
+  if (!Array.isArray(value)) throw shapeError("an array", value);
+  return value;
+}
+
+function text(value: unknown): string {
+  if (typeof value !== "string") throw shapeError("a string", value);
+  return value;
+}
+
+/** A tk.gg cell: a finite number, or null where the value is unknown. */
+export function cell(value: unknown): number | null {
+  if (value === null || (typeof value === "number" && Number.isFinite(value))) return value;
+  throw shapeError("a number or null", value);
+}
+
+export function finite(value: unknown): number {
+  const n = cell(value);
+  if (n === null) throw shapeError("a number", value);
+  return n;
+}
+
+/** A row of cells with exactly `length` entries, one per field name. */
+export function row(value: unknown, length: number): (number | null)[] {
+  const cells = list(value).map(cell);
+  if (cells.length !== length) throw shapeError(`${length} cells`, value);
+  return cells;
+}
+
+/** Unique field names that include every name the reader looks up, so each name has one index. */
+export function fieldNames(value: unknown, required: string[]): string[] {
+  const names = list(value).map(text);
+  if (new Set(names).size !== names.length) throw shapeError("unique field names", names);
+  const missing = required.filter((name) => !names.includes(name));
+  if (missing.length > 0) throw new TypeError(`missing fields ${missing.join(", ")}`);
+  return names;
+}
+
+const isFaction = (value: string): value is Market["faction"] => Object.hasOwn(FACTIONS, value);
+
+export function parseMarkets(raw: unknown): Market[] {
+  return list(record(raw).houses).map((value) => {
+    const house = record(value);
+    const faction = text(house.faction);
+    if (!isFaction(faction)) throw shapeError("a faction", faction);
+    return {
+      key: text(house.key),
+      region: text(house.region),
+      grp: finite(house.grp),
+      faction,
+      listings: cell(house.listings),
+      sold: cell(house.sold),
+      snapshot: cell(house.snapshot),
+    };
+  });
+}
+
+export function parseOverview(raw: unknown): Overview {
+  const body = record(raw);
+  const f = fieldNames(body.f, ["ask", "vol24", "value24"]);
+  const items = list(body.items).map((value) => {
+    const item = record(value);
+    return { id: finite(item.id), icon: item.icon === null ? null : text(item.icon), o: row(item.o, f.length) };
+  });
+  return { t: cell(body.t), f, items };
+}
+
 export async function fetchMarkets(): Promise<Market[]> {
-  const res = await fetch(`${API}/markets`);
-  if (!res.ok) throw new Error(`tk.gg markets: HTTP ${res.status}`);
-  const body: { houses: Market[] } = await res.json();
-  return body.houses.filter((h) => h.listings);
+  const what = "tk.gg markets";
+  const houses = decode(await (await download(`${API}/markets`, what)).text(), parseMarkets, what);
+  return houses.filter((h) => h.listings);
 }
 
 export const isAllHouses = (key: string) => key.startsWith(`${ALL_HOUSES}-`);
@@ -104,7 +180,7 @@ export function marketGroups(markets: Market[]): MarketGroup[] {
 }
 
 export async function fetchPrices(keys: string[]): Promise<PriceBook> {
-  const overviews = await Promise.all(keys.map((key) => fetchJson<Overview>(`${API}/m/${key}`, `tk.gg prices for ${key}`)));
+  const overviews = await Promise.all(keys.map((key) => fetchJson(`${API}/m/${key}`, `tk.gg prices for ${key}`, parseOverview)));
   return mergePriceBooks(overviews.map(toPriceBook));
 }
 
@@ -136,21 +212,17 @@ export function mergePriceBooks(books: PriceBook[]): PriceBook {
 /**
  * Fetches a tk.gg response, kept for 15 minutes in the Cache API where the browser offers it.
  * The cache only saves requests: when it fails, the response comes from the network.
+ * Only bodies that `parse` accepts are cached or served from the cache.
  */
-export async function fetchJson<T>(url: string, what: string): Promise<T> {
+export async function fetchJson<T>(url: string, what: string, parse: Parse<T>): Promise<T> {
   const cache = await openCache();
   if (cache) {
-    const hit = await cachedJson<T>(cache, url);
+    const hit = await cachedJson(cache, url, parse);
     if (hit !== undefined) return hit;
   }
 
   const body = await (await download(url, what)).text();
-  let value: T;
-  try {
-    value = JSON.parse(body);
-  } catch {
-    throw new Error(`${what}: invalid JSON`);
-  }
+  const value = decode(body, parse, what);
   if (cache) {
     const headers = { "content-type": "application/json", [FETCHED_AT]: String(Date.now()) };
     await cache.put(url, new Response(body, { headers })).catch((e) => console.warn(`Could not cache ${url}`, e));
@@ -175,12 +247,26 @@ function isFresh(fetchedAt: string | null, now: number): boolean {
   return Number.isSafeInteger(at) && at <= now && now - at < CACHE_MS;
 }
 
-/** A fresh cached body, or undefined to fetch it again. Unreadable entries are dropped. */
-async function cachedJson<T>(cache: Cache, url: string): Promise<T | undefined> {
+function decode<T>(body: string, parse: Parse<T>, what: string): T {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body);
+  } catch {
+    throw new Error(`${what}: invalid JSON`);
+  }
+  try {
+    return parse(raw);
+  } catch (e) {
+    throw new Error(`${what}: unexpected response`, { cause: e });
+  }
+}
+
+/** A fresh cached body, or undefined to fetch it again. Unreadable entries and entries of the wrong shape are dropped. */
+async function cachedJson<T>(cache: Cache, url: string, parse: Parse<T>): Promise<T | undefined> {
   try {
     const hit = await cache.match(url);
     if (!hit || !isFresh(hit.headers.get(FETCHED_AT), Date.now())) return undefined;
-    return await hit.json();
+    return parse(await hit.json());
   } catch (e) {
     console.warn(`Ignoring cached ${url}`, e);
     await cache.delete(url).catch(() => undefined);

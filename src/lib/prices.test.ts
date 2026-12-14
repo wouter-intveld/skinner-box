@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import {
+  API,
   fetchJson,
+  fetchMarkets,
+  fetchPrices,
   marketGroups,
   mergePriceBooks,
   toPriceBook,
@@ -141,6 +144,11 @@ describe("fetchJson", () => {
     Object.assign(globalThis, { caches: { open: async () => (await reject("open")) ?? cache } });
     return entries;
   }
+  /** A test format: an object with an `n` field. */
+  const named = (raw: unknown) => {
+    if (typeof raw !== "object" || raw === null || !("n" in raw)) throw new TypeError("expected n");
+    return { n: raw.n };
+  };
   const store = (entries: Map<string, Response>, body: string, age: number) =>
     entries.set(URL, new Response(body, { headers: { "x-fetched-at": String(Date.now() - age) } }));
 
@@ -171,7 +179,7 @@ describe("fetchJson", () => {
       const headers: Record<string, string> = fetchedAt === undefined ? {} : { "x-fetched-at": fetchedAt };
       entries.set(URL, new Response('{"n":"cached"}', { headers }));
       network('{"n":"live"}');
-      const value = await fetchJson<{ n: string }>(URL, "prices");
+      const value = await fetchJson(URL, "prices", named);
       if (value.n === "live") expect(await entries.get(URL)!.json()).toEqual({ n: "live" });
       return value.n === "cached";
     };
@@ -201,13 +209,13 @@ describe("fetchJson", () => {
 
   test("downloads without the Cache API, as over plain HTTP on a LAN address", async () => {
     network('{"n":1}');
-    expect(await fetchJson(URL, "prices")).toEqual({ n: 1 });
+    expect(await fetchJson(URL, "prices", named)).toEqual({ n: 1 });
   });
 
   test("serves a fresh cached response without downloading", async () => {
     store(fakeCaches(), '{"n":"cached"}', 14 * MINUTE);
     network('{"n":"live"}');
-    expect(await fetchJson(URL, "prices")).toEqual({ n: "cached" });
+    expect(await fetchJson(URL, "prices", named)).toEqual({ n: "cached" });
     expect(calls).toBe(0);
   });
 
@@ -215,7 +223,7 @@ describe("fetchJson", () => {
     const entries = fakeCaches();
     store(entries, '{"n":"old"}', 15 * MINUTE);
     network('{"n":"live"}');
-    expect(await fetchJson(URL, "prices")).toEqual({ n: "live" });
+    expect(await fetchJson(URL, "prices", named)).toEqual({ n: "live" });
     expect(await entries.get(URL)!.json()).toEqual({ n: "live" });
   });
 
@@ -223,7 +231,7 @@ describe("fetchJson", () => {
     test(`falls back to the network when cache ${fail} fails`, async () => {
       fakeCaches(fail);
       network('{"n":1}');
-      expect(await fetchJson(URL, "prices")).toEqual({ n: 1 });
+      expect(await fetchJson(URL, "prices", named)).toEqual({ n: 1 });
     });
   }
 
@@ -231,21 +239,85 @@ describe("fetchJson", () => {
     const entries = fakeCaches();
     store(entries, "{broken", 0);
     network('{"n":"live"}');
-    expect(await fetchJson(URL, "prices")).toEqual({ n: "live" });
+    expect(await fetchJson(URL, "prices", named)).toEqual({ n: "live" });
     expect(await entries.get(URL)!.json()).toEqual({ n: "live" });
   });
 
   test("reports invalid JSON and does not cache it", async () => {
     const entries = fakeCaches();
     network("<html>maintenance</html>");
-    await expect(fetchJson(URL, "prices")).rejects.toThrow("prices: invalid JSON");
+    await expect(fetchJson(URL, "prices", named)).rejects.toThrow("prices: invalid JSON");
     expect(entries.has(URL)).toBe(false);
   });
 
   test("reports HTTP errors and does not cache them", async () => {
     const entries = fakeCaches();
     network("busy", 503);
-    await expect(fetchJson(URL, "prices")).rejects.toThrow("prices: HTTP 503");
+    await expect(fetchJson(URL, "prices", named)).rejects.toThrow("prices: HTTP 503");
     expect(entries.has(URL)).toBe(false);
+  });
+
+  describe("tk.gg response shapes", () => {
+    const PRICES = `${API}/m/eu-2-111`;
+    const valid = { t: 1000, f: ["ask", "vol24", "value24"], items: [{ id: 1, icon: null, o: [500, 4, 1800] }] };
+    const prices = () => fetchPrices(["eu-2-111"]);
+    const unexpected = "tk.gg prices for eu-2-111: unexpected response";
+    const malformed: [string, unknown][] = [
+      ["a missing ask column", { ...valid, f: ["vol24", "value24"], items: [{ id: 1, icon: null, o: [4, 1800] }] }],
+      ["a short row", { ...valid, items: [{ id: 1, icon: null, o: [500, 4] }] }],
+      ["a string value", { ...valid, items: [{ id: 1, icon: null, o: ["500", 4, 1800] }] }],
+      ["a duplicate field name", { ...valid, f: [...valid.f, "ask"], items: [{ id: 1, icon: null, o: [500, 4, 1800, null] }] }],
+      ["an error body", { error: "maintenance" }],
+    ];
+
+    for (const [name, body] of malformed) {
+      test(`rejects prices with ${name} and does not cache them`, async () => {
+        const entries = fakeCaches();
+        network(JSON.stringify(body));
+        await expect(prices()).rejects.toThrow(unexpected);
+        expect(entries.size).toBe(0);
+      });
+    }
+
+    test("a retry after an error body downloads again", async () => {
+      fakeCaches();
+      network('{"error":"maintenance"}');
+      await expect(prices()).rejects.toThrow(unexpected);
+      network(JSON.stringify(valid));
+      expect((await prices()).prices.get(1)).toEqual({ ask: 500, vol24: 4, sold24: 450 });
+      expect(calls).toBe(1);
+    });
+
+    test("drops a fresh cached body of the wrong shape and downloads it again", async () => {
+      const entries = fakeCaches();
+      entries.set(PRICES, new Response('{"error":"maintenance"}', { headers: { "x-fetched-at": String(Date.now()) } }));
+      network(JSON.stringify(valid));
+      expect((await prices()).prices.get(1)).toEqual({ ask: 500, vol24: 4, sold24: 450 });
+      expect(calls).toBe(1);
+      expect(await entries.get(PRICES)!.json()).toEqual(valid);
+    });
+
+    const house = { key: "eu-2-111", region: "eu", grp: 2, faction: "alliance", listings: 1, sold: 1, snapshot: null };
+
+    test("accepts a well-formed market list", async () => {
+      network(JSON.stringify({ houses: [house, { ...house, key: "eu-2-110", listings: 0 }] }));
+      expect(await fetchMarkets()).toEqual([house as Market]);
+    });
+
+    const badLists: unknown[] = [
+      { error: "maintenance" },
+      { houses: "none" },
+      { houses: [{ ...house, grp: "2" }] },
+      { houses: [{ ...house, faction: "pirate" }] },
+      { houses: [{ ...house, faction: "toString" }] },
+      { houses: [{ ...house, key: undefined }] },
+      { houses: [{ ...house, listings: "1" }] },
+    ];
+    test("rejects a malformed market list", async () => {
+      for (const body of badLists) {
+        network(JSON.stringify(body));
+        await expect(fetchMarkets()).rejects.toThrow("tk.gg markets: unexpected response");
+      }
+    });
   });
 });

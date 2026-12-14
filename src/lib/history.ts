@@ -1,4 +1,4 @@
-import { API, fetchJson } from "./prices";
+import { API, fetchJson, fieldNames, finite, list, record, row } from "./prices";
 
 export type HistoryRange = "7d" | "30d" | "all";
 
@@ -19,9 +19,25 @@ export interface PriceHistory {
 }
 
 export interface ItemHistoryResponse {
-  f: string[];
-  series: { t: number[] } & Record<string, (number | null)[]>;
+  series: { t: number[]; ask: (number | null)[]; sold: (number | null)[]; value: (number | null)[] };
   daily: { f: string[]; rows: (number | null)[][] };
+}
+
+export function parseItemHistory(raw: unknown): ItemHistoryResponse {
+  const body = record(raw);
+  const series = record(body.series);
+  const t = list(series.t).map(finite);
+  const column = (name: string) => row(series[name], t.length);
+
+  const daily = record(body.daily);
+  const f = fieldNames(daily.f, ["d", "close", "value", "vol"]);
+  const d = f.indexOf("d");
+  const rows = list(daily.rows).map((value) => {
+    const cells = row(value, f.length);
+    finite(cells[d]);
+    return cells;
+  });
+  return { series: { t, ask: column("ask"), sold: column("sold"), value: column("value") }, daily: { f, rows } };
 }
 
 const HOUR = 3600_000;
@@ -69,7 +85,7 @@ export function mergeHistories(histories: PricePoint[][], step: number): PricePo
 export async function fetchHistory(keys: string[], item: number, range: HistoryRange): Promise<PriceHistory> {
   const responses = await Promise.all(
     keys.map((key) =>
-      fetchJson<ItemHistoryResponse>(`${API}/m/${key}/item/${item}?hours=${RANGE_HOURS[range]}`, `tk.gg history for ${key}`),
+      fetchJson(`${API}/m/${key}/item/${item}?hours=${RANGE_HOURS[range]}`, `tk.gg history for ${key}`, parseItemHistory),
     ),
   );
   const step = range === "all" ? DAY : HOUR;
