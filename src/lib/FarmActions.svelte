@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getFavorites } from "./favorites.svelte";
   import { encodeFarmQuery, type FarmView } from "./farmView";
   import { isPlainClick } from "./navigation.svelte";
 
@@ -7,6 +8,8 @@
   const query = $derived(encodeFarmQuery(view));
   const url = $derived(`${location.origin}${location.pathname}${query}`);
   const automatic = $derived({ ...view, zone: null });
+  const favorites = getFavorites();
+  const saved = $derived(favorites.has(query));
 
   // A result belongs to the link it copied, so it disappears once the view changes.
   let copied: { query: string; ok: boolean } | undefined = $state();
@@ -41,6 +44,10 @@
       }}>Follow top result</a
     >
   {/if}
+  <button type="button" class="action" class:saved aria-pressed={saved} onclick={() => favorites.set(query, !saved)}>
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" /></svg>
+    {saved ? "Remove farm" : "Save farm"}
+  </button>
   <button type="button" class="action" onclick={copy}>
     <svg viewBox="0 0 16 16" aria-hidden="true"
       ><path d="M6.5 9.5l3-3M7 4.5l1.3-1.3a2.5 2.5 0 013.5 3.5L10.5 8M9 11.5l-1.3 1.3a2.5 2.5 0 01-3.5-3.5L5.5 8" /></svg
@@ -72,10 +79,14 @@
     color: var(--muted);
     font-size: 0.85rem;
   }
-  .action:hover {
+  .action:hover,
+  .saved {
     border-color: var(--gold);
     color: var(--gold);
     text-decoration: none;
+  }
+  .saved svg {
+    fill: currentColor;
   }
   .action:focus-visible,
   .fallback:focus-visible {
@@ -89,6 +100,7 @@
     stroke: currentColor;
     stroke-width: 1.5;
     stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .result {
     color: var(--muted);

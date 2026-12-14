@@ -1,5 +1,6 @@
 <script lang="ts">
   import FarmActions from "./lib/FarmActions.svelte";
+  import FavoritesMenu from "./lib/FavoritesMenu.svelte";
   import LootTable from "./lib/LootTable.svelte";
   import Money from "./lib/Money.svelte";
   import { TOP_SOURCES } from "./lib/Pin.svelte";
@@ -11,6 +12,7 @@
   import ZoneGrid from "./lib/ZoneGrid.svelte";
   import ZoneMap from "./lib/ZoneMap.svelte";
   import { errorText } from "./lib/errors";
+  import { FavoriteList, browserFavorites, setFavorites } from "./lib/favorites.svelte";
   import { encodeFarmQuery, type FarmFilter, type FarmNotice } from "./lib/farmView";
   import { market } from "./lib/market.svelte";
   import { Navigation, browserHistory, editFilter, fitsSaved, targetView, withKind } from "./lib/navigation.svelte";
@@ -40,6 +42,9 @@
   // Links and history decide what this tab shows; only deliberate edits below also change saved preferences.
   const nav = new Navigation(browserHistory(), () => prefs);
   $effect(() => nav.listen());
+  // Saved farms are a separate list in this browser, so opening one changes the view and never the preferences.
+  const favorites = setFavorites(new FavoriteList(browserFavorites()));
+  $effect(() => favorites.listen());
   const view = $derived(nav.view);
   const filter = $derived(view?.view === "ranked" ? view.filter : undefined);
 
@@ -160,8 +165,11 @@
       <p>Where to farm in WoW Forever, priced by the live auction house</p>
     </div>
   </div>
-  {#if world && book}
-    <TargetSearch {world} icons={book.icons} onselect={chooseTarget} />
+  {#if world}
+    <div class="find">
+      {#if book}<TargetSearch {world} icons={book.icons} onselect={chooseTarget} />{/if}
+      <FavoritesMenu {favorites} {world} ongo={(next) => nav.go(next)} />
+    </div>
   {/if}
   <label class="market">
     <span>Auction house</span>
@@ -357,6 +365,14 @@
   .brand p {
     color: var(--muted);
     font-size: 0.85rem;
+  }
+  .find {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    max-width: 34rem;
   }
   .market {
     display: grid;

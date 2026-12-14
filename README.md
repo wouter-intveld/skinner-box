@@ -44,6 +44,12 @@ Add `&zone=618` to any link to pin that zone. Without `zone`, the view follows t
 
 A link does not carry your auction house, kills or nodes per hour, or other saved preferences: everyone who opens it sees the farm with their own. Opening a link also leaves those preferences alone. Only changes you make yourself are saved, and a pinned zone never is. A level you change on a linked view is saved only when it fits your saved level range on its own; otherwise it changes only the view you see, and your saved levels stay as they were. The page without a query opens your saved filters or last target.
 
+### Favorites
+
+**Save farm** next to the zone or target name keeps the farm on screen in **Favorites**, next to the search. A favorite stores the same link as **Copy link**, so the automatic view and each pinned zone or option are separate favorites. Opening a favorite works like opening its link: it does not change your auction house, kills or nodes per hour, or other saved preferences. When a pinned zone no longer has anything to farm, the farm opens without the pin and the favorite keeps it. A favorite whose item or mob is not in the current game data stays in the list but cannot open; remove it with its remove button.
+
+Favorites are stored only in this browser, under their own `farmFavorites` key in local storage, and every open tab shows the same list. Nothing is sent to a server, and clearing site data removes them. When the browser blocks storage or saving fails, changes still work in the tab and a notice says they are not saved. Limits: favorites are best-effort per browser, and when storage fails, changes made in several tabs at once can be lost.
+
 A link only works for people who can reach your instance. Over plain HTTP on an address other than `localhost`, browsers do not offer the clipboard, so **Copy link** shows the link to select instead.
 
 ## Data sources
