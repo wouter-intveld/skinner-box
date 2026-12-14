@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { itemSources } from "./target";
+import { item, ORACLE_RATE, oraclePrices, oracleWorld } from "./testFixtures";
+import { forSession } from "./session";
 import {
   AH_CUT,
   itemGoldPerHour,
+  incomePerHour,
   itemYields,
   priceZones,
+  rankByIncome,
   sourceShares,
   sourceValuer,
   unitValue,
@@ -13,30 +17,7 @@ import {
   type Settings,
   sourceLoot,
 } from "./scoring";
-import type { Item, World } from "./world";
-
-const item = (vendor: number, soulbound = false): Item => ({
-  name: "x",
-  quality: 1,
-  vendor,
-  soulbound,
-  bonding: soulbound ? 1 : 0,
-  unique: false,
-  cls: 7,
-  sub: 0,
-  slot: 0,
-  level: 1,
-  requiredLevel: 0,
-  armor: 0,
-  block: 0,
-  speed: 0,
-  stats: [],
-  resistances: [],
-  durability: 0,
-  bagSlots: 0,
-  randomEnchant: false,
-  description: "",
-});
+import type { World } from "./world";
 
 test("sells on the AH up to what the market absorbs, vendors the rest", () => {
   const r = itemGoldPerHour(item(10), 5, { ask: 1000, sold24: 1000, vol24: 48 });
@@ -189,4 +170,181 @@ describe("loot traversal invariants", () => {
     expect(fast.goldPerHour / 200).toBeLessThan(value(a));
     expect(sourceShares(slow.yield.sources, value)).toEqual(sourceShares(fast.yield.sources, value));
   });
+});
+
+describe("income accounting", () => {
+  const mobs: Settings = { kind: "mob", minLevel: 50, maxLevel: 50, skill: 0, elites: false, actionsPerHour: ORACLE_RATE };
+  const oracle = (prices = oraclePrices, rate = ORACLE_RATE) => {
+    const rows = priceZones(zoneYields(oracleWorld, mobs), oracleWorld, prices, rate);
+    return { rows, byName: (name: string) => rows.find((z) => z.zone.name === name)! };
+  };
+  const partitions = (z: { goldPerHour: number; coinPerHour: number; vendorPerHour: number; auctionPerHour: number; frequentPerHour: number; infrequentPerHour: number }) => {
+    expect(z.coinPerHour + z.vendorPerHour + z.auctionPerHour).toBeCloseTo(z.goldPerHour, 6);
+    expect(z.frequentPerHour + z.infrequentPerHour).toBeCloseTo(z.goldPerHour, 6);
+    for (const v of Object.values(z)) if (typeof v === "number") expect(Number.isFinite(v)).toBe(true);
+  };
+
+  test("the oracle zones split into coin, vendor, auction, frequent and infrequent income", () => {
+    const { byName, rows } = oracle();
+    const expected = {
+      A: { coin: 100, vendor: 30, auction: 6650, gold: 6780, frequent: 2030, infrequent: 4750 },
+      B: { coin: 3000, vendor: 0, auction: 0, gold: 3000, frequent: 3000, infrequent: 0 },
+      C: { coin: 1000, vendor: 0, auction: 0, gold: 1000, frequent: 1000, infrequent: 0 },
+      D: { coin: 0, vendor: 0, auction: 0, gold: 0, frequent: 0, infrequent: 0 },
+    };
+    for (const [name, e] of Object.entries(expected)) {
+      const z = byName(name);
+      expect(z.coinPerHour).toBeCloseTo(e.coin, 6);
+      expect(z.vendorPerHour).toBeCloseTo(e.vendor, 6);
+      expect(z.auctionPerHour).toBeCloseTo(e.auction, 6);
+      expect(z.goldPerHour).toBeCloseTo(e.gold, 6);
+      expect(z.frequentPerHour).toBeCloseTo(e.frequent, 6);
+      expect(z.infrequentPerHour).toBeCloseTo(e.infrequent, 6);
+      partitions(z);
+    }
+    expect(rows.map((z) => z.zone.name)).toEqual(["A", "B", "C", "D"]);
+  });
+
+  test("a 30 minute session projects the hourly parts instead of reclassifying them", () => {
+    const a = oracle().byName("A");
+    expect(forSession(a.goldPerHour, 30)).toBeCloseTo(3390, 6);
+    expect(forSession(a.frequentPerHour, 30)).toBeCloseTo(1015, 6);
+    expect(forSession(a.infrequentPerHour, 30)).toBeCloseTo(2375, 6);
+  });
+
+  test("frequent ranking puts B before A, and expected ranking returns the rows untouched", () => {
+    const { rows } = oracle();
+    const before = [...rows];
+    expect(rankByIncome(rows, "expected")).toBe(rows);
+    const frequent = rankByIncome(rows, "frequent");
+    expect(frequent.map((z) => z.zone.name)).toEqual(["B", "A", "C", "D"]);
+    expect(frequent).not.toBe(rows);
+    expect(rows).toEqual(before);
+    expect(rows.map((z) => z.zone.name)).toEqual(["A", "B", "C", "D"]);
+    expect(incomePerHour(rows[0], "expected")).toBeCloseTo(6780, 6);
+    expect(incomePerHour(rows[0], "frequent")).toBeCloseTo(2030, 6);
+  });
+
+  test("equal frequent income keeps the expected order", () => {
+    const row = (name: string, goldPerHour: number, frequentPerHour: number) => ({ name, goldPerHour, frequentPerHour });
+    const rows = [row("p", 900, 100), row("q", 800, 300), row("r", 700, 300), row("s", 600, 300), row("t", 500, 100)];
+    expect(rankByIncome(rows, "frequent").map((z) => z.name)).toEqual(["q", "r", "s", "p", "t"]);
+  });
+
+  test("without prices everything is vendored: A earns 200, 150 of it frequent, nothing at the auction", () => {
+    const a = oracle(new Map()).byName("A");
+    expect(a.goldPerHour).toBeCloseTo(200, 6);
+    expect(a.frequentPerHour).toBeCloseTo(150, 6);
+    expect(a.infrequentPerHour).toBeCloseTo(50, 6);
+    expect(a.auctionPerHour).toBe(0);
+    expect(a.vendorPerHour).toBeCloseTo(100, 6);
+    partitions(a);
+  });
+
+  test("D earns nothing and every part is a finite zero", () => {
+    for (const prices of [oraclePrices, new Map<number, MarketPrice>()]) {
+      const d = oracle(prices).byName("D");
+      expect([d.goldPerHour, d.coinPerHour, d.vendorPerHour, d.auctionPerHour, d.frequentPerHour, d.infrequentPerHour]).toEqual([0, 0, 0, 0, 0, 0]);
+    }
+  });
+
+  // One mob in one zone at one kill per hour, so the loot quantities are the hourly units.
+  const zoneOf = (loot: [number, number][], items: World["items"], prices: Map<number, MarketPrice>, coin = 0, extra: Partial<World> = {}, rate = 1) => {
+    const world: World = {
+      source: "test",
+      zones: [{ id: 1, name: "Z" }],
+      items,
+      lootTables: {},
+      sources: [{ kind: "mob", id: 1, name: "m", level: [1, 1], elite: false, hostile: true, coin, zones: [[1, 1]], loot, refs: [] }],
+      ...extra,
+    };
+    const f: Settings = { kind: "mob", minLevel: 1, maxLevel: 1, skill: 0, elites: false, actionsPerHour: rate };
+    const [z] = priceZones(zoneYields(world, f), world, prices, rate);
+    partitions(z);
+    return z;
+  };
+  const noPrices = new Map<number, MarketPrice>();
+
+  test("an item just under one unit per hour is infrequent, one and just over are frequent", () => {
+    const items = { 1: item(100) };
+    expect(zoneOf([[1, 0.999]], items, noPrices, 5)).toMatchObject({ frequentPerHour: 5, infrequentPerHour: expect.closeTo(99.9, 6) });
+    expect(zoneOf([[1, 1]], items, noPrices, 5)).toMatchObject({ frequentPerHour: 105, infrequentPerHour: 0 });
+    expect(zoneOf([[1, 1.001]], items, noPrices, 5).infrequentPerHour).toBe(0);
+  });
+
+  test("six equal sixths from six sources add up to one unit and count as frequent", () => {
+    const world: World = {
+      source: "test",
+      zones: [{ id: 1, name: "Z" }],
+      items: { 1: item(60) },
+      lootTables: {},
+      sources: [1, 2, 3, 4, 5, 6].map((id) => ({ kind: "mob" as const, id, name: "m", level: [1, 1] as [number, number], elite: false, hostile: true, coin: 0, zones: [[1, 1]] as [number, number][], loot: [[1, 1]] as [number, number][], refs: [] })),
+    };
+    const f: Settings = { kind: "mob", minLevel: 1, maxLevel: 1, skill: 0, elites: false, actionsPerHour: 1 };
+    const [z] = priceZones(zoneYields(world, f), world, noPrices, 1);
+    expect(z.frequentPerHour).toBeCloseTo(60, 6);
+    expect(z.infrequentPerHour).toBe(0);
+  });
+
+  test("direct and shared loot of one item reaching one unit count together", () => {
+    const world: World = {
+      source: "test",
+      zones: [{ id: 1, name: "Z" }],
+      items: { 1: item(80) },
+      lootTables: { 7: [[1, 0.5]] },
+      sources: [{ kind: "mob", id: 1, name: "m", level: [1, 1], elite: false, hostile: true, coin: 0, zones: [[1, 1]], loot: [[1, 0.5]], refs: [[7, 1]] }],
+    };
+    const f: Settings = { kind: "mob", minLevel: 1, maxLevel: 1, skill: 0, elites: false, actionsPerHour: 1 };
+    const [z] = priceZones(zoneYields(world, f), world, noPrices, 1);
+    expect(z.frequentPerHour).toBeCloseTo(80, 6);
+    expect(z.infrequentPerHour).toBe(0);
+  });
+
+  test("many distinct items are classified one by one and still add up", () => {
+    const items: World["items"] = {};
+    const loot: [number, number][] = [];
+    for (let id = 1; id <= 14; id++) {
+      items[id] = item(id * 10);
+      loot.push([id, id % 2 === 0 ? 1 : 0.5]);
+    }
+    const z = zoneOf(loot, items, noPrices, 3);
+    const even = [2, 4, 6, 8, 10, 12, 14].reduce((s, id) => s + id * 10, 0);
+    const odd = [1, 3, 5, 7, 9, 11, 13].reduce((s, id) => s + id * 10 * 0.5, 0);
+    expect(z.frequentPerHour).toBeCloseTo(3 + even, 6);
+    expect(z.infrequentPerHour).toBeCloseTo(odd, 6);
+  });
+
+  test("the same loot per kill turns frequent when the rate reaches one unit per hour", () => {
+    const items = { 1: item(100) };
+    expect(zoneOf([[1, 0.5]], items, noPrices, 0, {}, 1).infrequentPerHour).toBeCloseTo(50, 6);
+    const faster = zoneOf([[1, 0.5]], items, noPrices, 0, {}, 2);
+    expect(faster.frequentPerHour).toBeCloseTo(100, 6);
+    expect(faster.infrequentPerHour).toBe(0);
+  });
+
+  test("units the market cannot absorb split into auction and vendor proceeds without a second cut", () => {
+    // 2 units an hour, vol24 12 sells half a unit at 950 net: 475 auction, 1.5 units vendored for 15.
+    const price = { ask: 1000, sold24: 1000, vol24: 12 };
+    expect(itemGoldPerHour(item(10), 2, price).sold).toBeCloseTo(0.5, 6);
+    const z = zoneOf([[1, 2]], { 1: item(10) }, new Map([[1, price]]), 7);
+    expect(z.auctionPerHour).toBeCloseTo(475, 6);
+    expect(z.vendorPerHour).toBeCloseTo(15, 6);
+    expect(z.frequentPerHour - z.coinPerHour).toBeCloseTo(490, 6);
+    expect(z.infrequentPerHour).toBe(0);
+  });
+
+  test("soulbound items, items without sales and unfavourable auctions count as vendor income", () => {
+    const sold = { ask: 1000, sold24: 1000, vol24: 999 };
+    const cases: [string, World["items"], MarketPrice][] = [
+      ["soulbound", { 1: item(10, true) }, sold],
+      ["no sales", { 1: item(10) }, { ask: 1000, sold24: 0, vol24: 0 }],
+      ["unfavourable", { 1: item(2000) }, sold],
+    ];
+    for (const [, items, price] of cases) {
+      const z = zoneOf([[1, 3]], items, new Map([[1, price]]));
+      expect(z.auctionPerHour).toBe(0);
+      expect(z.vendorPerHour).toBeCloseTo(3 * items[1].vendor, 6);
+    }
+  });
+
 });

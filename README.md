@@ -76,6 +76,17 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 - Shared loot tables (world drops) are stored once in `world.json` and rolled per source with their expected number of rolls.
 - Instances are not included: pfQuest has no open-world coordinates for them.
 
+### Income breakdown
+
+Every ranked zone splits its expected gold per hour in two ways. Both parts add up to the expected total.
+
+- **By source:** coin, vendor and net auction. Auction is what the units sold on the AH bring in after the 5% cut (units sold × net price). Vendor is every other unit at its vendor price, including the units beyond the 24h sales volume, soulbound items and items without sales.
+- **By frequency:** frequent income is coin plus every item that averages at least one unit per hour (1 − 10⁻¹², so float noise from summing weighted loot does not matter). Infrequent income is every item below that.
+
+The frequency of an item is the hourly quantity after weighting loot by spawns and combining its direct and shared drops, before sales caps, rounding and display. It is not the quantity sold. An item's whole value, auction and vendor parts together, counts as one or the other. "Frequent" says only that the average is at least one unit per hour, not that a drop is guaranteed. The hourly average cannot see stack sizes, so a stackable item that averages one unit per hour may arrive in rare large stacks and still count as frequent.
+
+A session length projects these hourly totals (see below) and never reclassifies items, since an item that averages 0.5 units per hour is infrequent whether you farm for 15 or 60 minutes.
+
 ### Session estimates
 
 **Session** next to the farming rate sets how long you plan to farm: 15, 30 or 60 minutes, or a custom whole number from 1 to 1440. The length is saved with your other preferences and is never part of a link or a favorite.

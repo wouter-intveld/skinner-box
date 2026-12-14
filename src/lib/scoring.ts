@@ -46,8 +46,17 @@ export interface ZoneYield {
 
 export interface ZoneResult {
   zone: Zone;
+  /** Expected income: coin + vendor + auction. Also equals frequent + infrequent. */
   goldPerHour: number;
   coinPerHour: number;
+  /** Units vendored, including the share the auction cannot absorb. */
+  vendorPerHour: number;
+  /** Units sold on the AH, after the cut. */
+  auctionPerHour: number;
+  /** Coin plus every item that averages at least one unit per hour. */
+  frequentPerHour: number;
+  /** Items that average less than one unit per hour. */
+  infrequentPerHour: number;
   spawns: number;
   yield: ZoneYield;
 }
@@ -56,6 +65,9 @@ export interface ZoneResult {
 export type SourceValuer = (source: Source) => number;
 
 export const AH_CUT = 0.05;
+
+/** An item is frequent at this many units per hour; the slack absorbs float noise from summing weighted loot. */
+const FREQUENT_UNITS_PER_HOUR = 1 - 1e-12;
 
 export function eligible(source: Source, f: Filter): boolean {
   if (source.kind !== f.kind) return false;
@@ -157,18 +169,45 @@ export function priceZones(
   const results = yields.map((y): ZoneResult => {
     const coinPerHour = y.coinPerAction * actionsPerHour;
     let goldPerHour = coinPerHour;
+    let vendorPerHour = 0;
+    let auctionPerHour = 0;
+    let frequentPerHour = coinPerHour;
+    let infrequentPerHour = 0;
     for (const [id, perAction] of y.unitsPerAction) {
-      goldPerHour += itemGoldPerHour(world.items[id], perAction * actionsPerHour, prices.get(id)).goldPerHour;
+      const item = world.items[id];
+      const perHour = perAction * actionsPerHour;
+      const { sold, each, goldPerHour: itemGold } = itemGoldPerHour(item, perHour, prices.get(id));
+      goldPerHour += itemGold;
+      auctionPerHour += sold * each;
+      vendorPerHour += (perHour - sold) * item.vendor;
+      if (perHour >= FREQUENT_UNITS_PER_HOUR) frequentPerHour += itemGold;
+      else infrequentPerHour += itemGold;
     }
     return {
       zone: y.zone,
       spawns: y.spawns,
       coinPerHour,
+      vendorPerHour,
+      auctionPerHour,
+      frequentPerHour,
+      infrequentPerHour,
       goldPerHour,
       yield: y,
     };
   });
   return results.sort((a, b) => b.goldPerHour - a.goldPerHour);
+}
+
+/** Which hourly income a ranking uses: all expected income, or only coin and items that drop at least once an hour. */
+export type IncomeMode = "expected" | "frequent";
+
+export const incomePerHour = (row: Pick<ZoneResult, "goldPerHour" | "frequentPerHour">, mode: IncomeMode): number =>
+  mode === "frequent" ? row.frequentPerHour : row.goldPerHour;
+
+/** Rows already in expected order. Frequent returns a stable descending copy, so ties keep the expected order. */
+export function rankByIncome<T extends Pick<ZoneResult, "goldPerHour" | "frequentPerHour">>(expectedRows: T[], mode: IncomeMode): T[] {
+  if (mode === "expected") return expectedRows;
+  return [...expectedRows].sort((a, b) => incomePerHour(b, mode) - incomePerHour(a, mode));
 }
 
 export function itemYields(
