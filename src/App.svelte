@@ -501,27 +501,19 @@
             <h2>{detail.zone.name}</h2>
             <FarmActions {view} displayedZone={detail.zone.id} ongo={(next) => nav.go(next)} />
           </div>
-          <div class="figures">
-            <div class="stats">
-              <div><span>Per hour</span><strong><Money copper={detail.goldPerHour} /></strong></div>
-              <div><span>Per {verb === "kills" ? "kill" : "node"}</span><strong><Money copper={detail.goldPerHour / live.actionsPerHour} /></strong></div>
-              <div><span>Spawns</span><strong>{detail.spawns}</strong></div>
-            </div>
-            <div class="stats expected">
-              <span class="period">Expected in {minutes} min</span>
-              <div><span>Earnings</span><strong><Money copper={forSession(detail.goldPerHour, minutes)} /></strong></div>
-              <div><span>{verb === "kills" ? "Kills" : "Nodes"}</span><strong>{formatCount(forSession(live.actionsPerHour, minutes))}</strong></div>
-            </div>
+          <div class="stats">
+            <div><span>Per {verb === "kills" ? "kill" : "node"}</span><strong><Money copper={detail.goldPerHour / live.actionsPerHour} /></strong></div>
+            <div><span>Spawns</span><strong>{detail.spawns}</strong></div>
+            <div><span>{verb === "kills" ? "Kills" : "Nodes"} in {minutes} min</span><strong>{formatCount(forSession(live.actionsPerHour, minutes))}</strong></div>
           </div>
         </div>
-
-        <IncomeBreakdown zone={detail} {minutes} {mode} />
 
         <Workspace>
           {#snippet map()}
             <ZoneMap zone={detail.zone.id} sources={detailSources} {ranks} bind:highlight />
           {/snippet}
           {#snippet side()}
+            <IncomeBreakdown zone={detail} {minutes} {mode} />
             <h3>Best loot</h3>
             <LootTable
               items={detailItems}
@@ -727,8 +719,8 @@
   }
   .stats {
     display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: min(100%, 30rem);
     gap: 0.5rem;
   }
   .stats div {
@@ -744,22 +736,6 @@
   }
   .stats strong {
     font-size: 1.15rem;
-  }
-  .figures {
-    display: grid;
-    width: min(100%, 41.5rem);
-    gap: 0.5rem;
-  }
-  .expected div {
-    background: none;
-    border: 1px solid var(--line);
-  }
-  .stats .period {
-    align-self: center;
-    text-align: center;
-    text-wrap: balance;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
   }
 
   .empty,
@@ -838,9 +814,8 @@
     }
   }
   @media (max-width: 760px) {
-    .stats {
-      grid-auto-flow: row;
-      grid-template-columns: repeat(auto-fit, minmax(clamp(40%, 9rem, 100%), 1fr));
+    .stats div {
+      padding-inline: 0.6rem;
     }
     .stats strong {
       font-size: 1rem;
