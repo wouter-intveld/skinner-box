@@ -87,6 +87,7 @@
     margin: 0 1px;
   }
   a {
+    justify-self: start;
     color: var(--text);
   }
   .meta {
