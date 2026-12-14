@@ -92,6 +92,7 @@
 </script>
 
 <article class="target">
+  <button class="back" onclick={onclear}>← Back to zones</button>
   <div class="head">
     <div class="title">
       {#if mob}
@@ -118,7 +119,6 @@
           <label class="mobs"><input type="checkbox" bind:checked={includeMobs} /> Include mobs</label>
         {/if}
       {/if}
-      <button class="clear" onclick={onclear}>✕ Back to zones</button>
     </div>
   </div>
 
@@ -294,11 +294,13 @@
   .mobs input {
     accent-color: var(--gold);
   }
-  .clear {
+  .back {
+    display: block;
+    margin-bottom: 0.6rem;
     color: var(--muted);
     font-size: 0.85rem;
   }
-  .clear:hover {
+  .back:hover {
     color: var(--gold);
   }
   .zones {
