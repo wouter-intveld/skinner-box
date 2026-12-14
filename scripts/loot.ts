@@ -36,6 +36,29 @@ export function indexLoot(rows: LootRow[]): LootTable {
  * top-level references are not expanded but recorded there as
  * referenceId -> expected rolls, so callers can store shared tables once.
  */
+const MAX_NESTING = 5;
+
+/**
+ * Replaces each container in `expected` with what opening it yields, nested containers included.
+ * `contents` holds the expected yield of one opening for every item that opens without a key.
+ */
+export function openContainers(
+  expected: Map<number, number>,
+  contents: Map<number, Map<number, number>>,
+  depth = 0,
+): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const [item, n] of expected) {
+    const inside = depth < MAX_NESTING ? contents.get(item) : undefined;
+    if (!inside) {
+      out.set(item, (out.get(item) ?? 0) + n);
+      continue;
+    }
+    for (const [id, m] of openContainers(inside, contents, depth + 1)) out.set(id, (out.get(id) ?? 0) + n * m);
+  }
+  return out;
+}
+
 export function expectedLoot(
   table: LootTable,
   refs: LootTable,
@@ -44,7 +67,7 @@ export function expectedLoot(
   depth = 0,
 ): Map<number, number> {
   const out = new Map<number, number>();
-  if (depth > 5) return out;
+  if (depth > MAX_NESTING) return out;
   const rows = (table.get(entry) ?? []).filter((r) => r.chance >= 0 && r.condition === 0);
 
   const add = (row: LootRow, probability: number) => {

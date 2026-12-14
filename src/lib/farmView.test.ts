@@ -31,6 +31,8 @@ const canonical: [string, FarmView][] = [
   ["?kind=mob&min=10&max=20&elites=1", { view: "ranked", filter: { kind: "mob", minLevel: 10, maxLevel: 20, skill: 300, elites: true }, zone: null }],
   ["?kind=herb&skill=300", { view: "ranked", filter: { kind: "herb", minLevel: 50, maxLevel: 60, skill: 300, elites: false }, zone: null }],
   ["?kind=ore&skill=175&zone=618", { view: "ranked", filter: { kind: "ore", minLevel: 50, maxLevel: 60, skill: 175, elites: false }, zone: 618 }],
+  ["?kind=fish&skill=375", { view: "ranked", filter: { kind: "fish", minLevel: 50, maxLevel: 60, skill: 375, elites: false }, zone: null }],
+  ["?kind=pool&skill=150&zone=618", { view: "ranked", filter: { kind: "pool", minLevel: 50, maxLevel: 60, skill: 150, elites: false }, zone: 618 }],
   ["?item=2589&sort=spawns&mobs=0", { view: "item", id: 2589, sort: "spawns", mobs: false, zone: null }],
   ["?item=2589&sort=rate&mobs=1", { view: "item", id: 2589, sort: "rate", mobs: true, zone: null }],
   ["?item=2589&sort=rate&mobs=0&zone=618", { view: "item", id: 2589, sort: "rate", mobs: false, zone: 618 }],
@@ -48,6 +50,10 @@ test("canonical queries parse to their view and encode back unchanged", () => {
     expect(parsed).toEqual({ view: expected, notices: [] });
     expect(encodeFarmQuery(expected)).toBe(search);
   }
+});
+
+test("a skill only fishing reaches is an invalid filter for herbs", () => {
+  expect(parseFarmQuery("?kind=herb&skill=375")).toEqual({ view: view("?kind=herb&skill=300"), notices: ["invalid-filter"] });
 });
 
 test("the expected ranking stays the default and is never written, so older links keep their exact query", () => {

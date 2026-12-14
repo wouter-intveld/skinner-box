@@ -6,7 +6,14 @@ const withSettings = (settings: Record<string, unknown>) => parsePrefs(JSON.stri
 
 test("starts from defaults without saved data", () => {
   expect(defaults).toEqual({
-    settings: { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false, actionsPerHour: 60 },
+    settings: {
+      kind: "mob",
+      minLevel: 50,
+      maxLevel: 60,
+      skill: 300,
+      elites: false,
+      rates: { mob: 60, herb: 60, ore: 60, fish: 240, pool: 20 },
+    },
     marketKey: DEFAULT_MARKET,
     target: null,
     targetSort: "spawns",
@@ -21,7 +28,14 @@ test("malformed JSON or a non-object starts from defaults", () => {
 
 test("valid saved preferences survive a save and load round trip", () => {
   const saved: Prefs = {
-    settings: { kind: "herb", minLevel: 10, maxLevel: 20, skill: 175, elites: true, actionsPerHour: 120 },
+    settings: {
+      kind: "herb",
+      minLevel: 10,
+      maxLevel: 20,
+      skill: 175,
+      elites: true,
+      rates: { mob: 120, herb: 100, ore: 60, fish: 300, pool: 25 },
+    },
     marketKey: "all-eu-1",
     target: { kind: "mob", id: 1234 },
     targetSort: "rate",
@@ -33,13 +47,24 @@ test("valid saved preferences survive a save and load round trip", () => {
 });
 
 test("accepts every boundary of the controls", () => {
-  const { level, skill, actionsPerHour: rate } = LIMITS;
+  const { level, skill, fishing, actionsPerHour: rate } = LIMITS;
   expect(withSettings({ minLevel: level.min, maxLevel: level.max })).toMatchObject({ minLevel: 1, maxLevel: 63 });
   expect(withSettings({ minLevel: level.max, maxLevel: level.max })).toMatchObject({ minLevel: 63, maxLevel: 63 });
   expect(withSettings({ skill: skill.min }).skill).toBe(0);
   expect(withSettings({ skill: skill.max }).skill).toBe(300);
-  expect(withSettings({ actionsPerHour: rate.min }).actionsPerHour).toBe(5);
-  expect(withSettings({ actionsPerHour: rate.max }).actionsPerHour).toBe(200);
+  expect(withSettings({ kind: "fish", skill: fishing.max }).skill).toBe(400);
+  expect(withSettings({ rates: { fish: rate.min } }).rates.fish).toBe(5);
+  expect(withSettings({ rates: { fish: rate.max } }).rates.fish).toBe(400);
+});
+
+test("fishing skill may exceed what herbalism and mining reach", () => {
+  expect(withSettings({ kind: "pool", skill: 375 }).skill).toBe(375);
+  expect(withSettings({ kind: "herb", skill: 375 }).skill).toBe(defaults.settings.skill);
+});
+
+test("the single rate saved before rates per kind carries over to mobs, herbs and ore only", () => {
+  expect(withSettings({ actionsPerHour: 120 }).rates).toEqual({ mob: 120, herb: 120, ore: 120, fish: 240, pool: 20 });
+  expect(withSettings({ actionsPerHour: 120, rates: { mob: 75 } }).rates).toMatchObject({ mob: 75, herb: 120 });
 });
 
 test("keeps any whole skill value, not only multiples of the input step", () => {
@@ -53,7 +78,10 @@ test("negative, zero, oversized and fractional numbers fall back to their defaul
     expect(withSettings({ maxLevel: bad }).maxLevel).toBe(d.maxLevel);
   }
   for (const bad of [-5, 301, 1e9, 150.5]) expect(withSettings({ skill: bad }).skill).toBe(d.skill);
-  for (const bad of [-60, 0, 4, 62, 205, 1e6, 62.5]) expect(withSettings({ actionsPerHour: bad }).actionsPerHour).toBe(d.actionsPerHour);
+  for (const bad of [-60, 0, 4, 62, 405, 1e6, 62.5, "60"]) {
+    expect(withSettings({ rates: { pool: bad } }).rates.pool).toBe(d.rates.pool);
+    expect(withSettings({ actionsPerHour: bad }).rates.mob).toBe(d.rates.mob);
+  }
 });
 
 test("a reversed level range resets both levels", () => {
@@ -86,7 +114,7 @@ test("rejects target ids that are not positive safe integers, in both formats", 
 
 test("replaces invalid fields with defaults and keeps the valid ones", () => {
   const saved = {
-    settings: { kind: "fish", minLevel: "50", maxLevel: 58, skill: null, elites: "yes", actionsPerHour: -5 },
+    settings: { kind: "boat", minLevel: "50", maxLevel: 58, skill: null, elites: "yes", actionsPerHour: -5, rates: [60] },
     marketKey: 7,
     target: { kind: "mob" },
     targetSort: "price",

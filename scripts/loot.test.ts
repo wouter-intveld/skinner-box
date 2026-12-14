@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { expectedLoot, indexLoot, type LootRow } from "./loot";
+import { expectedLoot, indexLoot, openContainers, type LootRow } from "./loot";
 
 const row = (r: Partial<LootRow> & Pick<LootRow, "entry" | "item">): LootRow => ({
   chance: 100,
@@ -47,6 +47,18 @@ test("shared references are recorded with their expected rolls instead of expand
   const loot = expectedLoot(table, refs, 1, shared);
   expect([...loot]).toEqual([[10, 0.5]]);
   expect(shared.get(500)).toBeCloseTo(0.2);
+});
+
+test("containers are replaced by what opening them yields, nested ones included", () => {
+  const contents = new Map([
+    [30, new Map([[10, 2], [31, 0.5]])],
+    [31, new Map([[11, 4]])],
+  ]);
+  const opened = openContainers(new Map([[30, 0.1], [10, 1], [12, 0.2]]), contents);
+  expect(opened.get(10)).toBeCloseTo(1.2);
+  expect(opened.get(11)).toBeCloseTo(0.2);
+  expect(opened.get(12)).toBeCloseTo(0.2);
+  expect(opened.has(30) || opened.has(31)).toBe(false);
 });
 
 test("quest-only and conditional rows are skipped", () => {

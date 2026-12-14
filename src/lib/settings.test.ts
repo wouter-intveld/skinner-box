@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from "bun:test";
 import { encodeFarmQuery, parseFarmQuery } from "./farmView";
 import { Navigation, editFilter, savedView, withKind, type HistoryPort } from "./navigation.svelte";
 import { parsePrefs } from "./prefs";
-import { priceZones, zoneYields } from "./scoring";
+import { priceZones, sourceValuer, zoneYields } from "./scoring";
 import { forSession } from "./session";
 import { createSettings } from "./settings.svelte";
 import { mob } from "./testFixtures";
@@ -90,19 +90,19 @@ test("duration alone halves totals without importing another tab's rate or chang
       sub: 0, slot: 0, level: 1, requiredLevel: 0, armor: 0, block: 0, speed: 0, stats: [], resistances: [],
       durability: 0, bagSlots: 0, randomEnchant: false, description: "" } },
   };
-  const yields = zoneYields(farms, parsePrefs(null).settings);
   const prices = new Map([[1, { ask: 100, sold24: 100, vol24: 960 }]]);
-  const hourly = () => priceZones(yields, farms, prices, tab.live.actionsPerHour).map(z => [z.zone.id, z.goldPerHour]);
+  const yields = zoneYields(farms, parsePrefs(null).settings, sourceValuer(farms, prices));
+  const hourly = () => priceZones(yields, farms, prices, tab.live.rates.mob).map(z => [z.zone.id, z.goldPerHour]);
   const before = hourly();
   expect(before).toEqual([[618, 3800], [2, 3750]]);
-  const newer = JSON.parse(savedElsewhere({ ...parsePrefs(SEED).settings, actionsPerHour: 120 }));
+  const newer = JSON.parse(savedElsewhere({ ...parsePrefs(SEED).settings, rates: { ...parsePrefs(SEED).settings.rates, mob: 120 } }));
 
   tab.set("sessionMinutes", 30);
 
   expect(reads).toBe(1);
   expect(writes).toEqual([JSON.stringify({ ...newer, sessionMinutes: 30 })]);
   expect(hourly()).toEqual(before);
-  expect(tab.live.actionsPerHour).toBe(75);
+  expect(tab.live.rates.mob).toBe(75);
   expect(hourly().map(([, gold]) => forSession(gold, tab.live.sessionMinutes))).toEqual([1900, 1875]);
 });
 
@@ -168,7 +168,7 @@ test("an edit that does not fit the latest saved range writes nothing, though it
 
 test("an edit that fits the latest saved range changes only the edited field", () => {
   const before = JSON.parse(savedElsewhere(
-    { kind: "herb", minLevel: 50, maxLevel: 60, skill: 225, elites: true, actionsPerHour: 100 },
+    { kind: "herb", minLevel: 50, maxLevel: 60, skill: 225, elites: true, rates: { mob: 100, herb: 100, ore: 100, fish: 240, pool: 20 } },
     { marketKey: "eu-2-999", sessionMinutes: 30 },
   ));
 
@@ -179,7 +179,7 @@ test("an edit that fits the latest saved range changes only the edited field", (
   expect(writes).toHaveLength(1);
   expect(reads).toBe(1);
   expect(tab.saved()).toEqual(expected);
-  expect(tab.live).toMatchObject({ actionsPerHour: 75, marketKey: "eu-2-111", sessionMinutes: 60 });
+  expect(tab.live).toMatchObject({ rates: { mob: 75 }, marketKey: "eu-2-111", sessionMinutes: 60 });
 });
 
 function acceptLowerMaximum() {
@@ -219,3 +219,13 @@ for (const source of ["empty", "legacy"]) {
     expect(tab.saved()).toEqual(parsePrefs(raw ?? null));
   });
 }
+
+test("a rate edit saves only that kind's rate and keeps the rates another tab saved", () => {
+  const before = JSON.parse(savedElsewhere({ ...parsePrefs(SEED).settings, rates: { mob: 75, herb: 90, ore: 75, fish: 240, pool: 20 } }));
+
+  tab.setRate("fish", 300);
+
+  expect(writes).toHaveLength(1);
+  expect(JSON.parse(writes[0]).settings.rates).toEqual({ ...before.settings.rates, fish: 300 });
+  expect(tab.live.rates).toEqual({ mob: 75, herb: 75, ore: 75, fish: 300, pool: 20 });
+});

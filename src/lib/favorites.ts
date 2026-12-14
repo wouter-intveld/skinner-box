@@ -1,4 +1,5 @@
 import { encodeFarmQuery, parseFarmQuery, resolveFarmView, type FarmView } from "./farmView";
+import { KIND_TEXT } from "./format";
 import type { World } from "./world";
 
 /** The localStorage key of saved farms, kept apart from the `settings` preferences. */
@@ -72,7 +73,7 @@ export function describeFavorite(query: string, world: World): FavoriteEntry {
       const f = view.filter;
       const rank = view.rank ? " · Frequent items + coin" : "";
       if (f.kind === "mob") return { ...entry, title: "Mobs", detail: `Levels ${f.minLevel}–${f.maxLevel} · ${f.elites ? "with" : "no"} elites${rank}` };
-      return { ...entry, title: f.kind === "herb" ? "Herbs" : "Ore", detail: `${f.kind === "herb" ? "Herbalism" : "Mining"} ${f.skill}${rank}` };
+      return { ...entry, title: KIND_TEXT[f.kind].label, detail: `${KIND_TEXT[f.kind].skill} ${f.skill}${rank}` };
     }
     case "item":
       return {

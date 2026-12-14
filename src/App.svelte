@@ -31,7 +31,8 @@
   import { encodeFarmQuery, rankMode, withRank, type FarmFilter, type FarmNotice } from "./lib/farmView";
   import { market } from "./lib/market.svelte";
   import { Navigation, browserHistory, editFilter, targetView, withKind } from "./lib/navigation.svelte";
-  import { DEFAULT_MARKET, LIMITS } from "./lib/prefs";
+  import { KIND_TEXT, formatPercent } from "./lib/format";
+  import { DEFAULT_MARKET, KINDS, LIMITS, skillLimit } from "./lib/prefs";
   import { validMarketKey } from "./lib/prices";
   import {
     itemYields,
@@ -46,14 +47,9 @@
   import { createMinutesField } from "./lib/minutesField.svelte";
   import { SESSION_PRESETS, forSession, formatCount } from "./lib/session";
   import { createSettings } from "./lib/settings.svelte";
-  import type { Target, TargetSort } from "./lib/target";
+  import { includesMobs, itemSources, type Target, type TargetSort } from "./lib/target";
   import { sourceKey, type SourceKind, type World } from "./lib/world";
 
-  const KINDS: { kind: SourceKind; label: string; verb: string }[] = [
-    { kind: "mob", label: "Mobs", verb: "kills" },
-    { kind: "herb", label: "Herbs", verb: "nodes" },
-    { kind: "ore", label: "Ore", verb: "nodes" },
-  ];
   const RANKINGS: { mode: IncomeMode; label: string }[] = [
     { mode: "expected", label: "Expected" },
     { mode: "frequent", label: "Frequent items + coin" },
@@ -66,7 +62,7 @@
     "unavailable-zone": "The chosen zone is not among these results, so the best zone is shown.",
   };
 
-  const { live, saved, set, saveFilterEdit, saveTarget } = createSettings();
+  const { live, saved, set, setRate, saveFilterEdit, saveTarget } = createSettings();
   let highlight: string | undefined = $state();
 
   // Links and history decide what this tab shows; only deliberate edits below also change saved preferences.
@@ -113,10 +109,11 @@
   // Loaded prices stay hidden while tk.gg lists no houses, so nothing may claim they are shown then.
   const book = $derived(noHouses ? undefined : loaded?.book);
 
-  const yields = $derived(world && filter ? zoneYields(world, filter) : []);
-  const expectedRows: ZoneResult[] = $derived(
-    world && book ? priceZones(yields, world, book.prices, live.actionsPerHour) : [],
-  );
+  const value = $derived(world && book ? sourceValuer(world, book.prices) : undefined);
+  // Open water ranks by the best area at current prices, so its yields follow the prices too.
+  const yields = $derived(world && filter && value ? zoneYields(world, filter, value) : []);
+  const rate = $derived(filter ? live.rates[filter.kind] : 0);
+  const expectedRows: ZoneResult[] = $derived(world && book ? priceZones(yields, world, book.prices, rate) : []);
   // The ranking only reorders the priced rows, so switching it loads and prices nothing.
   const mode = $derived(view?.view === "ranked" ? rankMode(view) : "expected");
   const ranked = $derived(rankByIncome(expectedRows, mode));
@@ -128,15 +125,23 @@
   });
   const detail = $derived(ranked.find((z) => z.zone.id === detailId));
   const detailYield = $derived(yields.find((y) => y.zone.id === detailId));
-  const value = $derived(world && book ? sourceValuer(world, book.prices) : undefined);
   const detailSources = $derived(detailYield && value ? sourceShares(detailYield.sources, value) : []);
   const detailItems = $derived(
     detailYield && world && book
-      ? itemYields(detailYield.unitsPerAction, world, book.prices, live.actionsPerHour).slice(0, SHOWN_ITEMS)
+      ? itemYields(detailYield.unitsPerAction, world, book.prices, rate).slice(0, SHOWN_ITEMS)
       : [],
   );
   const ranks = $derived(new Map(detailSources.slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
-  const verb = $derived(KINDS.find((k) => k.kind === filter?.kind)?.verb);
+  const text = $derived(filter && KIND_TEXT[filter.kind]);
+  // One rate per kind the view farms: an item view shows each kind of source that yields the item.
+  const rateKinds: SourceKind[] = $derived.by(() => {
+    if (!view || view.view === "ranked") return filter ? [filter.kind] : [];
+    if (view.view === "mob" || !world) return ["mob"];
+    const found = itemSources(world, view.id);
+    const mobs = includesMobs(found, view.mobs);
+    return KINDS.filter((k) => (k !== "mob" || mobs) && found.some((s) => s.source.kind === k));
+  });
+  const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1);
 
   // Zones picked for comparison live only in this tab's memory. They follow the current rows by id, so prices,
   // rate, ranking and duration change their amounts but never which zones are compared.
@@ -303,9 +308,9 @@
 <section class="controls">
   {#if filter}
   <div class="tabs" role="tablist">
-    {#each KINDS as k (k.kind)}
-      <button role="tab" aria-selected={filter.kind === k.kind} class:active={filter.kind === k.kind} onclick={() => switchKind(k.kind)}>
-        {k.label}
+    {#each KINDS as k (k)}
+      <button role="tab" aria-selected={filter.kind === k} class:active={filter.kind === k} onclick={() => switchKind(k)}>
+        {KIND_TEXT[k].label}
       </button>
     {/each}
   </div>
@@ -318,8 +323,9 @@
     </label>
     <label class="check"><input type="checkbox" checked={filter.elites} onchange={(e) => edit({ elites: e.currentTarget.checked })} /> Elites</label>
   {:else}
-    <label>{filter.kind === "herb" ? "Herbalism" : "Mining"}
-      <input type="number" min={LIMITS.skill.min} max={LIMITS.skill.max} step={LIMITS.skill.step} value={filter.skill} oninput={(e) => edit({ skill: e.currentTarget.valueAsNumber })} onchange={(e) => settle(e.currentTarget, filter.skill)} />
+    {@const limit = skillLimit(filter.kind)}
+    <label>{KIND_TEXT[filter.kind].skill}
+      <input type="number" min={limit.min} max={limit.max} step={limit.step} value={filter.skill} oninput={(e) => edit({ skill: e.currentTarget.valueAsNumber })} onchange={(e) => settle(e.currentTarget, filter.skill)} />
     </label>
   {/if}
   <fieldset class="rank">
@@ -334,10 +340,12 @@
     </div>
   </fieldset>
   {/if}
-  <label class="rate">
-    {live.actionsPerHour} {view && view.view !== "ranked" ? "kills or nodes" : verb}/hour
-    <input type="range" min={LIMITS.actionsPerHour.min} max={LIMITS.actionsPerHour.max} step={LIMITS.actionsPerHour.step} value={live.actionsPerHour} oninput={(e) => set("actionsPerHour", e.currentTarget.valueAsNumber)} />
-  </label>
+  {#each rateKinds as k (k)}
+    <label class="rate">
+      {live.rates[k]} {KIND_TEXT[k].rate}/hour
+      <input type="range" min={LIMITS.actionsPerHour.min} max={LIMITS.actionsPerHour.max} step={LIMITS.actionsPerHour.step} value={live.rates[k]} oninput={(e) => setRate(k, e.currentTarget.valueAsNumber)} />
+    </label>
+  {/each}
   <div class="session">
     <span id="session-label">Session</span>
     <div class="tabs" role="radiogroup" aria-labelledby="session-label">
@@ -460,7 +468,7 @@
       houses={loaded?.houses ?? []}
       {view}
       back={nav.back}
-      actionsPerHour={live.actionsPerHour}
+      rates={live.rates}
       sessionMinutes={minutes}
       {targetHref}
       ongo={(next) => nav.go(next)}
@@ -491,7 +499,7 @@
     />
 
     {#if comparedZones.length > 1}
-      <ZoneComparison zones={comparedZones} {minutes} {mode} onremove={removeCompared} />
+      <ZoneComparison zones={comparedZones} kind={view.filter.kind} {minutes} {mode} onremove={removeCompared} />
     {/if}
 
     {#if detail}
@@ -502,9 +510,15 @@
             <FarmActions {view} displayedZone={detail.zone.id} ongo={(next) => nav.go(next)} />
           </div>
           <div class="stats">
-            <div><span>Per {verb === "kills" ? "kill" : "node"}</span><strong><Money copper={detail.goldPerHour / live.actionsPerHour} /></strong></div>
-            <div><span>Spawns</span><strong>{detail.spawns}</strong></div>
-            <div><span>{verb === "kills" ? "Kills" : "Nodes"} in {minutes} min</span><strong>{formatCount(forSession(live.actionsPerHour, minutes))}</strong></div>
+            <div><span>Per {text?.action}</span><strong><Money copper={detail.goldPerHour / rate} /></strong></div>
+            {#if view.filter.kind === "fish" && detailYield}
+              <!-- The zone yields what its best area does; zoneYields puts that area first. -->
+              {@const best = detailYield.sources[0]}
+              <div><span>Fish at · {formatPercent(best.catches)} of casts catch</span><strong>{best.source.name}</strong></div>
+            {:else}
+              <div><span>Spawns</span><strong>{detail.spawns}</strong></div>
+            {/if}
+            <div><span>{capitalize(text?.actions ?? "")} in {minutes} min</span><strong>{formatCount(forSession(rate, minutes))}</strong></div>
           </div>
         </div>
 
@@ -521,7 +535,7 @@
               {minutes}
               target={{ href: (id) => targetHref({ kind: "item", id }), onselect: (id) => chooseTarget({ kind: "item", id }) }}
             />
-            <h3>{view.filter.kind === "mob" ? "Mobs" : "Nodes"} here</h3>
+            <h3>{KIND_TEXT[view.filter.kind].sources} here</h3>
             <SourceList
               sources={detailSources}
               {ranks}

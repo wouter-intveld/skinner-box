@@ -3,8 +3,8 @@
   import Money from "./Money.svelte";
   import Pin from "./Pin.svelte";
   import type { SourceShare } from "./scoring";
-  import { wowheadUrl } from "./urls";
-  import { describeSource } from "./format";
+  import { sourceUrl } from "./urls";
+  import { describeSource, describeSpawns, formatPercent } from "./format";
   import { isPlainClick } from "./navigation.svelte";
   import { sourceKey } from "./world";
 
@@ -17,7 +17,7 @@
     sources: SourceShare[];
     ranks: Map<string, number>;
     highlight: string | undefined;
-    /** Gives each mob row a link to the mob's target farm; nodes cannot be a target. */
+    /** Gives each mob row a link to the mob's target farm; nodes, fishing areas and pools cannot be a target. */
     target?: { href: (mob: number) => string; onselect: (mob: number) => void };
   } = $props();
 
@@ -32,6 +32,7 @@
 <ul>
   {#each sources.slice(0, SHOWN) as s (sourceKey(s.source))}
     {@const key = sourceKey(s.source)}
+    {@const url = sourceUrl(s.source)}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <li
       class:lit={highlight === key}
@@ -43,14 +44,18 @@
       <span class="swatch" class:node={s.source.kind !== "mob"}><Pin source={s.source} rank={ranks.get(key)} /></span>
       <span class="name">
         <span class="links">
-          <a href={wowheadUrl(s.source.kind === "mob" ? "npc" : "object", s.source.id)} target="_blank" rel="noreferrer">
-            {s.source.name}
-          </a>
+          {#if url}
+            <a href={url} target="_blank" rel="noreferrer">{s.source.name}</a>
+          {:else}
+            <span>{s.source.name}</span>
+          {/if}
           {#if target && s.source.kind === "mob"}
             <FarmLink href={target.href(s.source.id)} name={s.source.name} onselect={() => target?.onselect(s.source.id)} />
           {/if}
         </span>
-        <span class="meta">{describeSource(s.source)} · {s.spawns} spawns</span>
+        <span class="meta">
+          {describeSource(s.source)} · {describeSpawns(s.source, s.spawns)}{s.source.kind === "fish" ? ` · ${formatPercent(s.catches)} catch` : ""}
+        </span>
       </span>
       <Money copper={s.perAction} />
     </li>

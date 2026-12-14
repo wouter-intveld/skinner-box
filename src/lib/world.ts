@@ -1,8 +1,10 @@
-export type SourceKind = "mob" | "herb" | "ore";
+export type SourceKind = "mob" | "herb" | "ore" | "fish" | "pool";
 
 export interface Zone {
   id: number;
   name: string;
+  /** Fishing skill the zone's water needs, which its pools use too; absent when the game data names none. */
+  fishing?: number;
 }
 
 interface SourceBase {
@@ -28,7 +30,21 @@ export interface GatherNode extends SourceBase {
   skill: number;
 }
 
-export type Source = Mob | GatherNode;
+/** Open water in one area (a zone or a subzone). Loot is per catch; `zones` holds the parent zone with one spawn. */
+export interface FishingArea extends SourceBase {
+  kind: "fish";
+  /** Fishing skill the area needs; it can be negative, which only raises the catch chance at low skill. */
+  skill: number;
+}
+
+/** A fishing pool. Loot is per pool, all its catches together; it needs the fishing skill of the zone it spawns in. */
+export interface FishingPool extends SourceBase {
+  kind: "pool";
+  /** Average catches before the pool disappears. */
+  catches: number;
+}
+
+export type Source = Mob | GatherNode | FishingArea | FishingPool;
 
 export type Loot = [itemId: number, expectedCount: number][];
 

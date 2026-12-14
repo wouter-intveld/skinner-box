@@ -4,7 +4,7 @@
   import { fairPrice, sourceLoot, unitValue } from "./scoring";
   import { TIP_MARGIN, tipLeft } from "./tipPosition";
   import { tooltip } from "./tooltip.svelte";
-  import { formatOdds } from "./format";
+  import { KIND_TEXT, formatOdds, formatPercent } from "./format";
   import { UNKNOWN_ICON } from "./urls";
   import { QUALITY_COLORS, type Item, type World } from "./world";
 
@@ -99,7 +99,10 @@
         </div>
       {/if}
     {:else}
-      {@const { source: s, spawns, perAction } = tooltip.tip.share}
+      {@const { source: s, spawns, catches, perAction } = tooltip.tip.share}
+      {@const text = KIND_TEXT[s.kind]}
+      <!-- Open water loot is per catch, while its value per cast counts the casts that catch nothing. -->
+      {@const per = s.kind === "fish" ? "catch" : text.action}
       {@const drops = sourceLoot(s, world)
         .map(([id, n]) => {
           const each = unitValue(world.items[id], book.prices.get(id));
@@ -110,15 +113,21 @@
       {#if s.kind === "mob"}
         <p>Level {s.level[0]}{s.level[1] !== s.level[0] ? `-${s.level[1]}` : ""}{s.elite ? " (Elite)" : ""}</p>
         <p class="dim">{s.hostile ? "Hostile" : "Neutral"} · {spawns} spawns in this zone</p>
+      {:else if s.kind === "fish"}
+        <p>Requires {text.skill}{s.skill > 0 ? ` (${s.skill})` : ""}</p>
+        <p class="dim">Open water · {formatPercent(catches)} of casts catch something at your skill</p>
+      {:else if s.kind === "pool"}
+        <p>Requires {text.skill} for this zone</p>
+        <p class="dim">{s.catches} catches per pool · {spawns} spots in this zone</p>
       {:else}
-        <p>Requires {s.kind === "herb" ? "Herbalism" : "Mining"}{s.skill ? ` (${s.skill})` : ""}</p>
+        <p>Requires {text.skill}{s.skill ? ` (${s.skill})` : ""}</p>
         <p class="dim">{spawns} nodes in this zone</p>
       {/if}
-      <p class="money-line gold">Per {s.kind === "mob" ? "kill" : "node"}: <Money copper={perAction} /></p>
+      <p class="money-line gold">Per {text.action}: <Money copper={perAction} /></p>
       {#if drops.length}
         <table class="drops">
           <thead>
-            <tr><th colspan="2"></th><th>Chance</th><th>Each</th><th>Per {s.kind === "mob" ? "kill" : "node"}</th></tr>
+            <tr><th colspan="2"></th><th>Chance</th><th>Each</th><th>Per {per}</th></tr>
           </thead>
           <tbody>
             {#each drops.slice(0, SOURCE_DROPS) as d (d.id)}

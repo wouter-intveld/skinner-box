@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { csv, rows } from "./sql";
-import { expectedLoot, indexLoot, type LootRow, type LootTable } from "./loot";
+import { expectedLoot, indexLoot, openContainers, type LootRow, type LootTable } from "./loot";
 import {
   sourceKey,
   type Item,
@@ -16,12 +16,16 @@ import {
 const DUMP = "ClassicDB_1_12_1_z2815";
 const DUMP_URL = `https://raw.githubusercontent.com/cmangos/classic-db/master/Full_DB/${DUMP}.sql.gz`;
 const PFQUEST = "https://raw.githubusercontent.com/shagu/pfQuest/master/db";
+const AREA_TABLE_URL = "https://wago.tools/db2/AreaTable/csv?build=1.15.8.63829";
 const CACHE = `${process.env.TMPDIR ?? "/tmp"}/skinner-box`;
 const OUT = "public/data/world.json";
 const SPAWNS_DIR = "public/data/spawns";
 const LOCK_KEY_SKILL = 2;
 const SKILL_KIND: Record<number, "herb" | "ore"> = { 2: "herb", 3: "ore" };
 const GAMEOBJECT_TYPE_CHEST = 3;
+const GAMEOBJECT_TYPE_FISHINGHOLE = 25;
+const ITEM_FLAG_OPENABLE = 4;
+const MAX_AREA_DEPTH = 5;
 const BIND_ON_PICKUP = 1;
 const QUEST_ITEM = 4;
 const RESISTANCES = ["holy_res", "fire_res", "nature_res", "frost_res", "shadow_res", "arcane_res"];
@@ -89,8 +93,11 @@ function lootRows(sql: string, table: string): LootRow[] {
 
 const round = (n: number) => Number(n.toPrecision(4));
 
+const scale = (loot: Loot, factor: number): Loot => loot.map(([item, n]) => [item, round(n * factor)]);
+
+// Containers that open without a key (crates, trunks, clams) count as their contents.
 function toLoot(expected: Map<number, number>): Loot {
-  return [...expected].filter(([, n]) => n >= 0.0005).map(([item, n]) => [item, round(n)]);
+  return [...openContainers(expected, containers)].filter(([, n]) => n >= 0.0005).map(([item, n]) => [item, round(n)]);
 }
 
 const sql = await cached(`${DUMP}.sql`, DUMP_URL, true);
@@ -120,6 +127,13 @@ const peacefulTemplates = new Set(
 );
 
 const refs = indexLoot(lootRows(sql, "reference_loot_template"));
+const itemTemplates = rows(sql, "item_template");
+const itemLoot = indexLoot(lootRows(sql, "item_loot_template"));
+const containers = new Map(
+  itemTemplates
+    .filter((t) => Number(t.Flags) & ITEM_FLAG_OPENABLE && Number(t.lockid) === 0 && itemLoot.has(Number(t.entry)))
+    .map((t) => [Number(t.entry), expectedLoot(itemLoot, refs, Number(t.entry))]),
+);
 const sharedTables = new Map<number, Loot>();
 const sharedTable = (ref: number) => {
   if (!sharedTables.has(ref)) sharedTables.set(ref, toLoot(expectedLoot(refs, refs, ref)));
@@ -179,9 +193,28 @@ for (const lock of csv(source("Lock"))) {
 const objectLoot = indexLoot(lootRows(sql, "gameobject_loot_template"));
 const objectSpawns = spawnsByZone(await cached("pf-objects.lua", `${PFQUEST}/objects.lua`)).spawns;
 for (const t of rows(sql, "gameobject_template")) {
-  const gather = gatherSkill.get(Number(t.data0));
   const where = objectSpawns.get(Number(t.entry));
-  if (Number(t.type) !== GAMEOBJECT_TYPE_CHEST || !gather || !where?.size) continue;
+  if (!where?.size) continue;
+  if (Number(t.type) === GAMEOBJECT_TYPE_FISHINGHOLE) {
+    // A pool yields between data2 and data3 catches, each one roll of its loot.
+    const catches = (Number(t.data2) + Math.max(Number(t.data2), Number(t.data3))) / 2;
+    const { loot, refs: tables } = roll(objectLoot, Number(t.data1));
+    if (loot.length === 0 && tables.length === 0) continue;
+    addSource(
+      {
+        kind: "pool",
+        id: Number(t.entry),
+        name: String(t.name),
+        catches,
+        loot: scale(loot, catches),
+        refs: tables.map(([ref, rolls]) => [ref, round(rolls * catches)]),
+      },
+      where,
+    );
+    continue;
+  }
+  const gather = gatherSkill.get(Number(t.data0));
+  if (Number(t.type) !== GAMEOBJECT_TYPE_CHEST || !gather) continue;
   const { loot, refs: tables } = roll(objectLoot, Number(t.data1));
   if (loot.length === 0 && tables.length === 0) continue;
   addSource(
@@ -197,10 +230,38 @@ for (const t of rows(sql, "gameobject_template")) {
   );
 }
 
+// Open water: fishing loot is keyed by area, a zone or one of its subzones. A subzone without its own
+// skill uses its zone's. Only zones that also have spawns count, which leaves out instances and open sea.
 const zoneIds = new Set(sources.flatMap((s) => s.zones.map(([zone]) => zone)));
+const parentArea = new Map(
+  csv(await cached("AreaTable.csv", AREA_TABLE_URL)).map((a) => [Number(a.ID), Number(a.ParentAreaID)]),
+);
+const zoneOf = (area: number) => {
+  let id = area;
+  for (let i = 0; i < MAX_AREA_DEPTH && parentArea.get(id); i++) id = parentArea.get(id)!;
+  return id;
+};
+const fishingSkill = new Map(rows(sql, "skill_fishing_base_level").map((r) => [Number(r.entry), Number(r.skill)]));
+const fishingLoot = indexLoot(lootRows(sql, "fishing_loot_template"));
+for (const area of fishingLoot.keys()) {
+  const zone = zoneOf(area);
+  if (!zoneIds.has(zone) || !zoneNames.has(area)) continue;
+  const { loot, refs: tables } = roll(fishingLoot, area);
+  if (loot.length === 0 && tables.length === 0) continue;
+  sources.push({
+    kind: "fish",
+    id: area,
+    name: zoneNames.get(area)!,
+    skill: fishingSkill.get(area) ?? fishingSkill.get(zone) ?? 0,
+    loot,
+    refs: tables,
+    zones: [[zone, 1]],
+  });
+}
+
 const zones: Zone[] = [...zoneIds]
   .filter((id) => zoneNames.has(id) && !BATTLEGROUNDS.has(id))
-  .map((id) => ({ id, name: zoneNames.get(id)! }))
+  .map((id) => ({ id, name: zoneNames.get(id)!, ...(fishingSkill.has(id) && { fishing: fishingSkill.get(id) }) }))
   .sort((a, b) => a.name.localeCompare(b.name));
 for (const s of sources) s.zones = s.zones.filter(([zone]) => zoneNames.has(zone) && !BATTLEGROUNDS.has(zone));
 
@@ -210,7 +271,7 @@ const used = new Set(
   [...sources.map((s) => s.loot), ...Object.values(lootTables)].flatMap((loot) => loot.map(([item]) => item)),
 );
 const items: Record<number, Item> = {};
-for (const t of rows(sql, "item_template")) {
+for (const t of itemTemplates) {
   const id = Number(t.entry);
   if (!used.has(id)) continue;
   const n = (col: string) => Number(t[col]);
@@ -242,14 +303,15 @@ for (const t of rows(sql, "item_template")) {
   };
 }
 
-const world: World = { source: `cmangos classic-db ${DUMP}, spawns from pfQuest`, zones, sources, lootTables, items };
+const world: World = { source: `cmangos classic-db ${DUMP}, spawns from pfQuest, areas from wago.tools`, zones, sources, lootTables, items };
 await Bun.write(OUT, JSON.stringify(world));
 
 await rm(SPAWNS_DIR, { recursive: true, force: true });
 for (const zone of zones) {
   const spawns: ZoneSpawns = {};
   for (const s of sources) {
-    const p = points.get(sourceKey(s))!.get(zone.id);
+    // Open water has no spawn points.
+    const p = points.get(sourceKey(s))?.get(zone.id);
     if (p) spawns[sourceKey(s)] = p;
   }
   await Bun.write(`${SPAWNS_DIR}/${zone.id}.json`, JSON.stringify(spawns));
@@ -257,5 +319,5 @@ for (const zone of zones) {
 
 const count = (kind: string) => sources.filter((s) => s.kind === kind).length;
 console.log(
-  `${OUT}: ${zones.length} zones, ${count("mob")} mobs, ${count("herb")} herbs, ${count("ore")} ore nodes, ${Object.keys(lootTables).length} shared loot tables, ${used.size} items`,
+  `${OUT}: ${zones.length} zones, ${count("mob")} mobs, ${count("herb")} herbs, ${count("ore")} ore nodes, ${count("fish")} fishing areas, ${count("pool")} fishing pools, ${containers.size} containers opened, ${Object.keys(lootTables).length} shared loot tables, ${used.size} items`,
 );

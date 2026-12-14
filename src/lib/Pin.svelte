@@ -8,6 +8,8 @@
   const TRACKING_ICON: Record<string, string> = {
     herb: iconUrl("inv_misc_flower_02", "small"),
     ore: iconUrl("spell_nature_earthquake", "small"),
+    fish: iconUrl("trade_fishing", "small"),
+    pool: iconUrl("inv_misc_fish_02", "small"),
   };
 </script>
 

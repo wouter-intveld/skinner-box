@@ -1,4 +1,15 @@
-import type { Source } from "./world";
+import type { Source, SourceKind } from "./world";
+
+/** How each kind of farm reads: its tab, its sources, one action, the rate unit and the skill it needs. */
+export const KIND_TEXT: Record<SourceKind, { label: string; sources: string; action: string; actions: string; rate: string; skill?: string }> = {
+  mob: { label: "Mobs", sources: "Mobs", action: "kill", actions: "kills", rate: "kills" },
+  herb: { label: "Herbs", sources: "Nodes", action: "node", actions: "nodes", rate: "herb nodes", skill: "Herbalism" },
+  ore: { label: "Ore", sources: "Nodes", action: "node", actions: "nodes", rate: "ore nodes", skill: "Mining" },
+  fish: { label: "Fishing", sources: "Fishing areas", action: "cast", actions: "casts", rate: "casts", skill: "Fishing" },
+  pool: { label: "Pools", sources: "Pools", action: "pool", actions: "pools", rate: "pools", skill: "Fishing" },
+};
+
+export const formatPercent = (n: number) => `${Math.round(n * 100)}%`;
 
 export const formatOdds = (n: number) => (n >= 1 ? `×${n.toFixed(1)}` : `${(n * 100).toFixed(n < 0.01 ? 2 : 1)}%`);
 
@@ -13,7 +24,12 @@ export function shortCopper(copper: number): string {
 }
 
 export function describeSource(source: Source): string {
-  if (source.kind !== "mob") return `skill ${source.skill}`;
+  if (source.kind === "pool") return `${source.catches} catches`;
+  // A negative area skill means any skill can fish there.
+  if (source.kind !== "mob") return `skill ${Math.max(0, source.skill)}`;
   const [min, max] = source.level;
   return `lvl ${min}${max !== min ? `–${max}` : ""}${source.elite ? " elite" : ""}`;
 }
+
+/** Open water has no spawn points: an area is fished from anywhere along it. */
+export const describeSpawns = (source: Source, spawns: number) => (source.kind === "fish" ? "open water" : `${spawns} spawns`);

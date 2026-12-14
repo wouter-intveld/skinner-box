@@ -1,4 +1,4 @@
-import type { Settings } from "./scoring";
+import type { Rates, Settings } from "./scoring";
 import type { Target, TargetSort } from "./target";
 import type { SourceKind } from "./world";
 
@@ -24,12 +24,18 @@ interface Limit {
 export const LIMITS = {
   level: { min: 1, max: 63, step: 1 },
   skill: { min: 0, max: 300, step: 5 },
-  actionsPerHour: { min: 5, max: 200, step: 5 },
+  /** Lures and poles add fishing skill on top of 300. */
+  fishing: { min: 0, max: 400, step: 5 },
+  actionsPerHour: { min: 5, max: 400, step: 5 },
   sessionMinutes: { min: 1, max: 1440, step: 1 },
 } satisfies Record<string, Limit>;
 
-export const DEFAULT_SETTINGS: Settings = { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false, actionsPerHour: 60 };
-const KINDS: SourceKind[] = ["mob", "herb", "ore"];
+export const KINDS: SourceKind[] = ["mob", "herb", "ore", "fish", "pool"];
+export const skillLimit = (kind: SourceKind): Limit => (kind === "fish" || kind === "pool" ? LIMITS.fishing : LIMITS.skill);
+const DEFAULT_RATES: Rates = { mob: 60, herb: 60, ore: 60, fish: 240, pool: 20 };
+/** The kinds the single rate saved before rates per kind applied to. */
+const LEGACY_RATE_KINDS: SourceKind[] = ["mob", "herb", "ore"];
+export const DEFAULT_SETTINGS: Settings = { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false, rates: DEFAULT_RATES };
 export const SORTS: TargetSort[] = ["spawns", "rate"];
 export const DEFAULT_TARGET_SORT: TargetSort = "spawns";
 export const DEFAULT_TARGET_MOBS = false;
@@ -50,20 +56,28 @@ function parseTarget(v: unknown): Target | null {
 
 export function parseSettings(s: Fields): Settings {
   const d = DEFAULT_SETTINGS;
-  const { level, skill, actionsPerHour: rate } = LIMITS;
+  const { level, actionsPerHour: rate } = LIMITS;
+  const kind = oneOf(s.kind, KINDS, d.kind);
+  // The rate must be a position the slider can show.
+  const validRate = (v: unknown): v is number => within(v, rate) && (v - rate.min) % rate.step === 0;
+  const legacy = validRate(s.actionsPerHour) ? s.actionsPerHour : undefined;
+  const saved = isObject(s.rates) ? s.rates : {};
+  const rateOf = (k: SourceKind) => {
+    const v = saved[k];
+    return validRate(v) ? v : legacy !== undefined && LEGACY_RATE_KINDS.includes(k) ? legacy : d.rates[k];
+  };
   const minLevel = within(s.minLevel, level) ? s.minLevel : d.minLevel;
   const maxLevel = within(s.maxLevel, level) ? s.maxLevel : d.maxLevel;
   // A reversed range ranks nothing, so both levels fall back together.
   const reversed = minLevel > maxLevel;
   return {
-    kind: oneOf(s.kind, KINDS, d.kind),
+    kind,
     minLevel: reversed ? d.minLevel : minLevel,
     maxLevel: reversed ? d.maxLevel : maxLevel,
     // Skill is not snapped to the input's step: any real skill value is valid.
-    skill: within(s.skill, skill) ? s.skill : d.skill,
+    skill: within(s.skill, skillLimit(kind)) ? s.skill : d.skill,
     elites: typeof s.elites === "boolean" ? s.elites : d.elites,
-    // The rate must be a position the slider can show.
-    actionsPerHour: within(s.actionsPerHour, rate) && (s.actionsPerHour - rate.min) % rate.step === 0 ? s.actionsPerHour : d.actionsPerHour,
+    rates: Object.fromEntries(KINDS.map((k) => [k, rateOf(k)])) as Rates,
   };
 }
 

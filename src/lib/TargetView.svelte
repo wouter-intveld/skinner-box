@@ -9,15 +9,15 @@
   import { fetchHistory, type HistoryRange, type PriceHistory } from "./history";
   import Workspace from "./Workspace.svelte";
   import ZoneMap from "./ZoneMap.svelte";
-  import { describeSource, formatOdds } from "./format";
+  import { KIND_TEXT, describeSource, describeSpawns, formatOdds } from "./format";
   import { encodeFarmQuery, type FarmView } from "./farmView";
   import type { RankedView } from "./farmView";
   import { isPlainClick, type TargetFarmView } from "./navigation.svelte";
   import type { PriceBook } from "./prices";
-  import { itemYields, sourceLoot, sourceValuer } from "./scoring";
+  import { itemYields, sourceLoot, sourceValuer, type Rates } from "./scoring";
   import { forSession, formatCount } from "./session";
-  import { itemSources, mobZones, targetZones, type Target, type TargetSort } from "./target";
-  import { UNKNOWN_ICON, wowheadUrl } from "./urls";
+  import { includesMobs, itemSources, mobZones, targetZones, type Target, type TargetSort } from "./target";
+  import { UNKNOWN_ICON, sourceUrl } from "./urls";
   import { QUALITY_COLORS, sourceKey, type Mob, type World } from "./world";
 
   let {
@@ -26,7 +26,7 @@
     houses,
     view,
     back,
-    actionsPerHour,
+    rates,
     sessionMinutes,
     targetHref,
     ongo,
@@ -42,7 +42,7 @@
     view: TargetFarmView;
     /** The ranked view Back to zones opens. */
     back: RankedView;
-    actionsPerHour: number;
+    rates: Rates;
     /** Session length for the expected quantity; display only. */
     sessionMinutes: number;
     targetHref: (target: Target) => string;
@@ -92,28 +92,29 @@
     target.kind === "mob" ? world.sources.find((s): s is Mob => s.kind === "mob" && s.id === target.id) : undefined,
   );
   const found = $derived(target.kind === "item" ? itemSources(world, target.id) : []);
-  // Mobs are opt-in only for items herb or ore nodes also yield; anything else only drops from mobs.
+  // Mobs are opt-in only for items that nodes, fishing areas or pools also yield; anything else only drops from mobs.
   const fromNodes = $derived(found.some((s) => s.source.kind !== "mob"));
   const zones = $derived(
-    target.kind === "item" ? targetZones(world, found, sort, includeMobs || !fromNodes) : mobZones(world, target.id),
+    target.kind === "item"
+      ? targetZones(world, found, sort, includesMobs(found, includeMobs), rates)
+      : mobZones(world, target.id, rates),
   );
   $effect(() => onzones(zones.map((z) => z.zone.id)));
   const detail = $derived(zones.find((z) => z.zone.id === view.zone) ?? zones[0]);
   const value = $derived(sourceValuer(world, book.prices));
   const shares = $derived(
-    (detail?.sources ?? []).map(({ source, spawns }) => ({ source, spawns, perAction: value(source) })),
+    // Without a fishing skill to go by, open water is valued per catch.
+    (detail?.sources ?? []).map(({ source, spawns }) => ({ source, spawns, catches: 1, perAction: value(source) })),
   );
   const mobDrops = $derived(
-    mob ? itemYields(new Map(sourceLoot(mob, world)), world, book.prices, actionsPerHour).slice(0, SHOWN_DROPS) : [],
+    mob ? itemYields(new Map(sourceLoot(mob, world)), world, book.prices, rates.mob).slice(0, SHOWN_DROPS) : [],
   );
   const ranks = $derived(new Map((detail?.sources ?? []).slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
 
-  const sessionActions = $derived(forSession(actionsPerHour, sessionMinutes));
-  const actionNoun = $derived.by(() => {
-    const mobs = detail?.sources.filter((s) => s.source.kind === "mob").length ?? 0;
-    if (mobs === 0) return "nodes";
-    return mobs === detail?.sources.length ? "kills" : "kills or nodes";
-  });
+  const sessionActions = $derived(forSession(detail?.actionsPerHour ?? rates.mob, sessionMinutes));
+  const actionNoun = $derived(
+    [...new Set((detail?.sources ?? []).map((s) => KIND_TEXT[s.source.kind].actions))].join(" or "),
+  );
 
   function follow(e: MouseEvent, go: () => void) {
     if (!isPlainClick(e)) return;
@@ -121,8 +122,7 @@
     go();
   }
 
-  const perHour = (perAction: number) => {
-    const n = perAction * actionsPerHour;
+  const formatPerHour = (n: number) => {
     return n < 0.1 ? "<0.1" : n.toFixed(n < 10 ? 1 : 0);
   };
 </script>
@@ -174,7 +174,7 @@
             <span><strong>{formatCount(sessionActions)}</strong> planned kills of {mob.name}</span>
           {:else if item}
             <span>
-              <strong>{formatCount(forSession(detail.perAction * actionsPerHour, sessionMinutes))}</strong> {item.name} on average from
+              <strong>{formatCount(forSession(detail.perHour, sessionMinutes))}</strong> {item.name} on average from
               {formatCount(sessionActions)} {actionNoun} in {detail.zone.name}
             </span>
             <small>Drops are random: an average, not a guarantee.</small>
@@ -200,7 +200,7 @@
                 </span>
                 <span class="num"><strong>{z.spawns}</strong><small>spawns</small></span>
                 {#if target.kind === "item"}
-                  <span class="num"><strong>{perHour(z.perAction)}</strong><small>/h</small></span>
+                  <span class="num"><strong>{formatPerHour(z.perHour)}</strong><small>/h</small></span>
                 {/if}
               </a>
             </li>
@@ -227,7 +227,7 @@
         {/if}
         {#if mob}
           <h3 class="drops-head">
-            Drops at {actionsPerHour} kills/hour <span>Per kill <Money copper={value(mob)} /></span>
+            Drops at {rates.mob} kills/hour <span>Per kill <Money copper={value(mob)} /></span>
           </h3>
           <LootTable
             items={mobDrops}
@@ -244,11 +244,12 @@
           <ul class="sources">
             {#each detail.sources as s (sourceKey(s.source))}
               {@const key = sourceKey(s.source)}
+              {@const url = sourceUrl(s.source)}
               <li class:lit={highlight === key} onmouseenter={() => (highlight = key)} onmouseleave={() => (highlight = undefined)}>
                 <span class="swatch" class:node={s.source.kind !== "mob"}><Pin source={s.source} rank={ranks.get(key)} /></span>
-                <a href={wowheadUrl(s.source.kind === "mob" ? "npc" : "object", s.source.id)} target="_blank" rel="noreferrer">{s.source.name}</a>
+                {#if url}<a href={url} target="_blank" rel="noreferrer">{s.source.name}</a>{:else}<span>{s.source.name}</span>{/if}
                 <span class="meta">{describeSource(s.source)}</span>
-                <span class="meta">{s.spawns} spawns</span>
+                <span class="meta">{describeSpawns(s.source, s.spawns)}</span>
                 <span class="odds">{formatOdds(s.perAction)}</span>
               </li>
             {/each}

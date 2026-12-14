@@ -1,6 +1,6 @@
 # Skinner Box
 
-A local web app that ranks WoW Forever zones by gold per hour, for mob farming, herbalism and mining. It combines live auction house prices with Classic loot and spawn data.
+A local web app that ranks WoW Forever zones by gold per hour, for mob farming, herbalism, mining and fishing. It combines live auction house prices with Classic loot and spawn data.
 
 ## Run with Docker
 
@@ -37,6 +37,7 @@ The address bar always describes the farm on screen, so a link, a refresh, a new
 | --- | --- |
 | `?kind=mob&min=50&max=60&elites=0` | Ranked mob zones for levels 50 to 60, without elites |
 | `?kind=herb&skill=300`, `?kind=ore&skill=300` | Ranked herb or ore zones for that skill |
+| `?kind=fish&skill=375`, `?kind=pool&skill=375` | Ranked open-water or pool fishing zones for that fishing skill, lures and pole included (up to 400) |
 | `?kind=herb&skill=300&rank=frequent` | Ranked herb zones, ordered by frequent items + coin instead of expected income |
 | `?item=2589&sort=spawns&mobs=0` | Where to farm an item, by most spawns (`sort=rate` for most per hour), with mobs left out (`mobs=1` to include them) |
 | `?mob=7443` | Where to farm one mob |
@@ -45,7 +46,7 @@ The address bar always describes the farm on screen, so a link, a refresh, a new
 
 Add `&zone=618` to any link to pin that zone. Without `zone`, the view follows the best result as prices change; **Follow top result** removes a pin. When a link names an item or mob Skinner Box does not know, it shows the default rankings with a notice. When only the zone is unknown or has nothing to farm for that view, the farm stays on screen without the pin, and a notice says the best zone is shown instead.
 
-A link does not carry your auction house, kills or nodes per hour, session length, or other saved preferences: everyone who opens it sees the farm with their own. Opening a link also leaves those preferences alone. Only changes you make yourself are saved, and a pinned zone never is. A level you change on a linked view is saved only when it fits your saved level range on its own; otherwise it changes only the view you see, and your saved levels stay as they were. The page without a query opens your saved filters or last target.
+A link does not carry your auction house, kills, nodes, casts or pools per hour, session length, or other saved preferences: everyone who opens it sees the farm with their own. Opening a link also leaves those preferences alone. Only changes you make yourself are saved, and a pinned zone never is. A level you change on a linked view is saved only when it fits your saved level range on its own; otherwise it changes only the view you see, and your saved levels stay as they were. The page without a query opens your saved filters or last target.
 
 ### Favorites
 
@@ -53,7 +54,7 @@ A link does not carry your auction house, kills or nodes per hour, session lengt
 
 A favorite keeps its ranking: a farm saved while ranked by frequent items + coin reopens that way, and the list labels it **Frequent items + coin**. The same zone and filters ranked by expected income are a separate favorite.
 
-Opening a favorite does not change your auction house, kills or nodes per hour, or other saved preferences. When a pinned zone no longer has anything to farm, the farm opens without the pin and the favorite keeps it. A favorite whose item or mob is not in the current game data stays in the list but cannot open; remove it with its remove button.
+Opening a favorite does not change your auction house, kills, nodes, casts or pools per hour, or other saved preferences. When a pinned zone no longer has anything to farm, the farm opens without the pin and the favorite keeps it. A favorite whose item or mob is not in the current game data stays in the list but cannot open; remove it with its remove button.
 
 Favorites are stored only in this browser, under their own `farmFavorites` key in local storage, and every open tab shows the same list. Nothing is sent to a server, and clearing site data removes them. When the browser blocks storage or saving fails, changes still work in the tab and a notice says they are not saved. Limits: favorites are best-effort per browser, and when storage fails, changes made in several tabs at once can be lost.
 
@@ -65,7 +66,7 @@ A link only works for people who can reach your instance. Over plain HTTP on an 
 
 The **Compare** box beside each ranked zone adds that zone to a side-by-side table of up to three zones, in the order you tick them. The table shows expected and frequent income for the session and per hour, the coin, vendor, net auction and infrequent parts per hour, and the spawns, with the same labels and rounding as the selected zone's breakdown. **Clear comparison** removes every zone, and each column's **Remove** button removes one zone.
 
-The compared zones stay while you change the auction house, the kills or nodes per hour, the ranking or the session length. Their amounts always come from the prices on screen, also while other prices load or after they fail. A filter edit, a favorite or Back and Forward within the same activity keep the zones the new results still offer and remove the others, with a notice. A zone is never removed while prices load or tk.gg lists no houses: a picked zone that leaves the results then stays picked, and the count says so, until the prices settle and show whether it is still offered. Switching between mobs, herbs and ore, or opening an item or mob, ends the comparison, and coming back does not restore it.
+The compared zones stay while you change the auction house, the kills, nodes, casts or pools per hour, the ranking or the session length. Their amounts always come from the prices on screen, also while other prices load or after they fail. A filter edit, a favorite or Back and Forward within the same activity keep the zones the new results still offer and remove the others, with a notice. A zone is never removed while prices load or tk.gg lists no houses: a picked zone that leaves the results then stays picked, and the count says so, until the prices settle and show whether it is still offered. Switching between mobs, herbs and ore, or opening an item or mob, ends the comparison, and coming back does not restore it.
 
 The comparison exists only in the open tab. It is not part of a link, a favorite, the browser history or your saved preferences, so a refresh or a new tab starts without one. Ticking and removing zones loads no prices or price history.
 
@@ -74,7 +75,8 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 | Data | Source | When |
 | --- | --- | --- |
 | Prices, 24h volume, item icons | [auctionhouse.tk.gg](https://auctionhouse.tk.gg/data/) `/api/m/{market}` | Live in the browser, cached 15 minutes |
-| Loot tables, coin, levels, vendor prices | [cmangos classic-db](https://github.com/cmangos/classic-db) `Full_DB` dump | Build time |
+| Loot tables, coin, levels, vendor prices, fishing loot and skill per area, container contents | [cmangos classic-db](https://github.com/cmangos/classic-db) `Full_DB` dump | Build time |
+| Which zone each fishing subzone belongs to | `AreaTable` from [wago.tools](https://wago.tools/db2/AreaTable) | Build time |
 | Spawns per zone | [pfQuest](https://github.com/shagu/pfQuest) `db/units.lua`, `db/objects.lua` | Build time |
 | Herb and ore skill requirements | `data/sources/Lock.csv` from [wago.tools](https://wago.tools/db2/Lock) | Build time |
 | Which NPCs are not farmable (guards, Argent Dawn, goblin towns) | `data/sources/FactionTemplate.csv`, `Faction.csv` from wago.tools, plus pfQuest's friendly flag | Build time |
@@ -84,12 +86,21 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 
 ## Scoring
 
-- A zone's value per kill or node is the spawn-weighted average over the mobs or nodes in that zone that pass the filters.
-- Gold per hour = kills or nodes per hour × expected loot × item value, plus coin for mobs.
+- A zone's value per kill, node or pool is the spawn-weighted average over the mobs, nodes or pools in that zone that pass the filters.
+- Gold per hour = kills, nodes, casts or pools per hour × expected loot × item value, plus coin for mobs. Each kind of farm has its own rate, saved with your preferences: 60 kills or nodes, 240 casts and 20 pools per hour by default.
+- Containers that open without a key (fishing crates and trunks, clams, bloated fish, Message in a Bottle) count as their expected contents, for every source. Locked chests and lockboxes count as the item itself, at its auction or vendor price.
 - An item sells at the lower of its cheapest listing and its average sale price over the last 24h, minus the 5% AH cut. This keeps a sold-out market with only overpriced listings left from inflating the value.
 - Units beyond the item's 24h sales volume per hour are valued at the vendor price. Soulbound items and items without sales are always vendored.
 - Shared loot tables (world drops) are stored once in `world.json` and rolled per source with their expected number of rolls.
 - Instances are not included: pfQuest has no open-world coordinates for them.
+
+### Fishing
+
+- **Open water** (`kind=fish`) is scored per cast. Fishing loot belongs to an area: a zone, or a subzone such as a coast with its own loot. A cast below the area's fishing skill catches nothing; at or above it, (skill − area skill + 5) % of casts catch something, and every cast catches from 95 points above the area's skill. A subzone without its own skill uses its zone's.
+- You fish from one spot, so a zone yields what its best area yields per cast, catch chance included, at the prices on screen. The other areas of the zone are listed as alternatives.
+- **Pools** (`kind=pool`) are scored per pool, like nodes. A pool's loot is its average number of catches (for example 3 for Floating Wreckage, 4 for fish schools) times one roll of its loot. A pool needs the fishing skill of the zone it spawns in. Several pool types share the same spots in a zone, so the spawn-weighted average already counts how often a spot is Floating Wreckage rather than a fish school.
+- Catch chance does not shrink a pool's loot, since only a catch uses up the pool; it only costs time, which the pools-per-hour rate covers.
+- Seasonal catches (Summer Bass, Winter Squid) are left out, like every other loot row with a condition.
 
 ### Income breakdown
 
@@ -106,9 +117,9 @@ A session length projects these hourly totals (see below) and never reclassifies
 
 **Session** next to the farming rate sets how long you plan to farm: 15, 30 or 60 minutes, or a custom whole number from 1 to 1440. The length is saved with your other preferences and is never part of a link or a favorite.
 
-The estimates are display only. the **Kills in N min** or **Nodes in N min** figure next to the selected zone's name, the **In N min** column of the income breakdown, the earnings in each ranked zone, the second line in each loot table, and the expected quantity or planned kills in a target farm all scale the unrounded hourly values by minutes / 60. Rankings, hourly figures and the scoring rules above do not change with the session length, and changing it loads no prices or price history.
+The estimates are display only. the **Kills in N min**, **Nodes in N min**, **Casts in N min** or **Pools in N min** figure next to the selected zone's name, the **In N min** column of the income breakdown, the earnings in each ranked zone, the second line in each loot table, and the expected quantity or planned kills in a target farm all scale the unrounded hourly values by minutes / 60. Rankings, hourly figures and the scoring rules above do not change with the session length, and changing it loads no prices or price history.
 
-The ranked zones show the earnings of the chosen ranking: expected income, or frequent items + coin. The income breakdown of the selected zone shows both, per hour and for the session. Each amount there is rounded on its own, so its parts may not add up exactly, and amounts of 100 gold or more show no copper. The kills or nodes per hour change which items count as frequent, because an item's hourly quantity grows with the pace; the session length never does. Switching the ranking reorders the zones already priced and loads no prices or price history.
+The ranked zones show the earnings of the chosen ranking: expected income, or frequent items + coin. The income breakdown of the selected zone shows both, per hour and for the session. Each amount there is rounded on its own, so its parts may not add up exactly, and amounts of 100 gold or more show no copper. The kills, nodes, casts or pools per hour change which items count as frequent, because an item's hourly quantity grows with the pace; the session length never does. Switching the ranking reorders the zones already priced and loads no prices or price history.
 
 The AH sales cap scales the same way: a 30-minute session counts on selling half of the hourly share of the 24h volume, with the rest at the vendor price. Expected counts are averages over many kills or gathers, not guaranteed drops.
 

@@ -3,7 +3,7 @@ import type { IncomeMode, Settings } from "./scoring";
 import type { TargetSort } from "./target";
 import type { World } from "./world";
 
-export type FarmFilter = Omit<Settings, "actionsPerHour">;
+export type FarmFilter = Omit<Settings, "rates">;
 
 /**
  * A farm a link or bookmark can describe. A `zone` of null follows the best result; a number pins that zone.
@@ -25,7 +25,7 @@ export interface FarmResult {
 
 const OWNED_KEYS = ["kind", "min", "max", "skill", "elites", "rank", "item", "mob", "sort", "mobs", "zone"];
 
-/** The unpinned ranked view of these settings, without the private rate. Callers pass the defaults or the saved settings. */
+/** The unpinned ranked view of these settings, without the private rates. Callers pass the defaults or the saved settings. */
 export function rankedView({ kind, minLevel, maxLevel, skill, elites }: Settings): RankedView {
   return { view: "ranked", filter: { kind, minLevel, maxLevel, skill, elites }, zone: null };
 }

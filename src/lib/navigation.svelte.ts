@@ -10,7 +10,7 @@ import {
   type FarmView,
   type RankedView,
 } from "./farmView";
-import { DEFAULT_SETTINGS, parseSettings, type Prefs } from "./prefs";
+import { parseSettings, skillLimit, type Prefs } from "./prefs";
 import type { Target } from "./target";
 import type { SourceKind, World } from "./world";
 
@@ -75,14 +75,16 @@ export function withKind(view: RankedView, kind: SourceKind, prefs: Prefs): Rank
   const f = view.filter;
   if (f.kind === kind) return view;
   const current = f.kind === "mob" ? { minLevel: f.minLevel, maxLevel: f.maxLevel, elites: f.elites } : { skill: f.skill };
-  const filter = { ...rankedView(prefs.settings).filter, ...current, kind };
+  const merged = { ...rankedView(prefs.settings).filter, ...current, kind };
+  // Fishing skill can exceed what herbalism and mining reach.
+  const filter = { ...merged, skill: Math.min(merged.skill, skillLimit(kind).max) };
   return withRank({ view: "ranked", filter, zone: null }, rankMode(view));
 }
 
 /** Undefined while an edit is out of range or reverses the levels, so half-typed input never reaches a link. */
 export function editFilter(filter: FarmFilter, change: Partial<FarmFilter>): FarmFilter | undefined {
   const next = { ...filter, ...change };
-  const checked = parseSettings({ ...next, actionsPerHour: DEFAULT_SETTINGS.actionsPerHour });
+  const checked = parseSettings(next);
   const keys = Object.keys(next) as (keyof FarmFilter)[];
   return keys.every((key) => checked[key] === next[key]) ? next : undefined;
 }

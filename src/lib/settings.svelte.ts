@@ -2,6 +2,7 @@ import type { FarmFilter } from "./farmView";
 import { fitsSaved } from "./navigation.svelte";
 import { parsePrefs, type Prefs } from "./prefs";
 import type { Target } from "./target";
+import type { SourceKind } from "./world";
 
 const KEY = "settings";
 
@@ -21,8 +22,8 @@ export function createSettings(storage: Pick<Storage, "getItem" | "setItem"> = {
 
   const saved = () => read() ?? parsePrefs(null);
   // Navigation owns the current farm. Only these tab inputs survive a view change.
-  const { marketKey, sessionMinutes, targetSort, targetMobs, settings: { actionsPerHour } } = saved();
-  const live = $state({ marketKey, sessionMinutes, targetSort, targetMobs, actionsPerHour });
+  const { marketKey, sessionMinutes, targetSort, targetMobs, settings: { rates } } = saved();
+  const live = $state({ marketKey, sessionMinutes, targetSort, targetMobs, rates });
 
   // Return the same snapshot for navigation decisions. Never overwrite preferences we could not read.
   function update(merge: (latest: Prefs) => Prefs): Prefs {
@@ -40,11 +41,15 @@ export function createSettings(storage: Pick<Storage, "getItem" | "setItem"> = {
     return next;
   }
 
-  function set<K extends keyof typeof live>(key: K, value: (typeof live)[K]) {
-    update((latest) => key === "actionsPerHour"
-      ? { ...latest, settings: { ...latest.settings, [key]: value } }
-      : { ...latest, [key]: value });
+  function set<K extends Exclude<keyof typeof live, "rates">>(key: K, value: (typeof live)[K]) {
+    update((latest) => ({ ...latest, [key]: value }));
     live[key] = value;
+  }
+
+  // Only the edited kind's rate is saved, so rates another tab saved for other kinds stay.
+  function setRate(kind: SourceKind, value: number) {
+    update((latest) => ({ ...latest, settings: { ...latest.settings, rates: { ...latest.settings.rates, [kind]: value } } }));
+    live.rates = { ...live.rates, [kind]: value };
   }
 
   function saveFilterEdit(change: Partial<FarmFilter>) {
@@ -54,5 +59,5 @@ export function createSettings(storage: Pick<Storage, "getItem" | "setItem"> = {
   }
 
   const saveTarget = (target: Target | null) => update((latest) => ({ ...latest, target }));
-  return { live, saved, set, saveFilterEdit, saveTarget };
+  return { live, saved, set, setRate, saveFilterEdit, saveTarget };
 }

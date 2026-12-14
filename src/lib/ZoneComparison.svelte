@@ -2,15 +2,18 @@
   import Money from "./Money.svelte";
   import type { IncomeMode, ZoneResult } from "./scoring";
   import { forSession } from "./session";
+  import type { SourceKind } from "./world";
 
   let {
     zones,
+    kind,
     minutes,
     mode,
     onremove,
   }: {
     /** The compared zones' current rows, in pick order. */
     zones: ZoneResult[];
+    kind: SourceKind;
     minutes: number;
     mode: IncomeMode;
     onremove: (zone: number) => void;
@@ -84,7 +87,7 @@
       {@render period("Per hour", hourly, BY_SOURCE)}
       <tbody>
         <tr>
-          <th scope="row">Spawns</th>
+          <th scope="row">{kind === "fish" ? "Fishing areas" : "Spawns"}</th>
           {#each zones as z (z.zone.id)}<td>{z.spawns}</td>{/each}
         </tr>
       </tbody>

@@ -15,8 +15,11 @@ export interface Filter {
   elites: boolean;
 }
 
+/** Kills, nodes, casts or pools per hour, per kind of farm. */
+export type Rates = Record<SourceKind, number>;
+
 export interface Settings extends Filter {
-  actionsPerHour: number;
+  rates: Rates;
 }
 
 export interface ItemYield {
@@ -32,6 +35,8 @@ export interface ItemYield {
 export interface SourceShare {
   source: Source;
   spawns: number;
+  /** Share of casts that catch something; 1 for anything but open water. */
+  catches: number;
   perAction: number;
 }
 
@@ -41,7 +46,8 @@ export interface ZoneYield {
   spawns: number;
   coinPerAction: number;
   unitsPerAction: Map<number, number>;
-  sources: { source: Source; spawns: number }[];
+  /** Every eligible source. Open water yields only from the first, its best area; the others are alternatives. */
+  sources: { source: Source; spawns: number; catches: number }[];
 }
 
 export interface ZoneResult {
@@ -69,8 +75,18 @@ export const AH_CUT = 0.05;
 /** An item is frequent at this many units per hour; the slack absorbs float noise from summing weighted loot. */
 const FREQUENT_UNITS_PER_HOUR = 1 - 1e-12;
 
+/**
+ * Share of casts that catch something (cmangos): none below the area's skill, else (skill - area skill + 5) %,
+ * so every cast catches from 95 points above it.
+ */
+export function catchChance(skill: number, areaSkill: number): number {
+  return skill < areaSkill ? 0 : Math.min(1, (skill - areaSkill + 5) / 100);
+}
+
+/** Pools need the fishing skill of the zone they spawn in, so `zoneYields` checks them per zone. */
 export function eligible(source: Source, f: Filter): boolean {
   if (source.kind !== f.kind) return false;
+  if (source.kind === "pool") return true;
   if (source.kind !== "mob") return source.skill <= f.skill;
   return source.level[1] >= f.minLevel && source.level[0] <= f.maxLevel && (f.elites || !source.elite);
 }
@@ -108,7 +124,7 @@ export function sourceLoot(source: Source, world: World): Loot {
   return [...total];
 }
 
-/** Values sources per kill or gather, computing each shared table only once. */
+/** Values sources per kill, gather, catch or pool, computing each shared table only once. */
 export function sourceValuer(world: World, prices: Map<number, MarketPrice>): SourceValuer {
   const lootValue = (loot: Loot) => loot.reduce((sum, [id, n]) => sum + n * unitValue(world.items[id], prices.get(id)), 0);
   const tables = new Map<number, number>();
@@ -120,14 +136,18 @@ export function sourceValuer(world: World, prices: Map<number, MarketPrice>): So
     coinOf(source) + lootValue(source.loot) + source.refs.reduce((sum, [table, rolls]) => sum + rolls * tableValue(table), 0);
 }
 
-/** A zone's sources with their value per kill or gather, best first. It does not depend on the farming rate. */
+/** A zone's sources with their value per kill, gather, cast or pool, best first. It does not depend on the farming rate. */
 export function sourceShares(sources: ZoneYield["sources"], value: SourceValuer): SourceShare[] {
   return sources
-    .map(({ source, spawns }) => ({ source, spawns, perAction: value(source) }))
+    .map(({ source, spawns, catches }) => ({ source, spawns, catches, perAction: catches * value(source) }))
     .sort((a, b) => b.perAction - a.perAction);
 }
 
-export function zoneYields(world: World, filter: Filter): ZoneYield[] {
+/**
+ * What one action yields per zone. `value` only picks the best open-water area, since you fish from one spot:
+ * averaging a coast with inland lakes would hide the coast.
+ */
+export function zoneYields(world: World, filter: Filter, value: SourceValuer): ZoneYield[] {
   const byZone = new Map<number, { source: Source; spawns: number }[]>();
   for (const source of world.sources) {
     if (!eligible(source, filter)) continue;
@@ -138,16 +158,21 @@ export function zoneYields(world: World, filter: Filter): ZoneYield[] {
     }
   }
 
+  const catchesOf = (source: Source) => (source.kind === "fish" ? catchChance(filter.skill, source.skill) : 1);
   const yields: ZoneYield[] = [];
   for (const zone of world.zones) {
-    const sources = byZone.get(zone.id);
-    if (!sources) continue;
+    const present = byZone.get(zone.id)?.filter(({ source }) => source.kind !== "pool" || (zone.fishing ?? 0) <= filter.skill);
+    if (!present?.length) continue;
+    const sources = present.map((s) => ({ ...s, catches: catchesOf(s.source) }));
+    if (filter.kind === "fish") sources.sort((a, b) => b.catches * value(b.source) - a.catches * value(a.source));
+    const farmed = filter.kind === "fish" ? sources.slice(0, 1) : sources;
     const spawns = sources.reduce((sum, s) => sum + s.spawns, 0);
+    const farmedSpawns = farmed.reduce((sum, s) => sum + s.spawns, 0);
     const units = new Map<number, number>();
     const tableRolls = new Map<number, number>();
     let coin = 0;
-    for (const { source, spawns: n } of sources) {
-      const share = n / spawns;
+    for (const { source, spawns: n, catches } of farmed) {
+      const share = (n / farmedSpawns) * catches;
       coin += share * coinOf(source);
       for (const [id, count] of source.loot) units.set(id, (units.get(id) ?? 0) + share * count);
       for (const [table, rolls] of source.refs) tableRolls.set(table, (tableRolls.get(table) ?? 0) + share * rolls);

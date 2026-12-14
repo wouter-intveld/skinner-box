@@ -308,4 +308,10 @@ test("filter edits apply only when valid, and a kind switch keeps what the new k
   const herb = withKind(linked, "herb", prefs);
   expect(encodeFarmQuery(herb)).toBe("?kind=herb&skill=150");
   expect(encodeFarmQuery(withKind(herb, "mob", prefs))).toBe("?kind=mob&min=10&max=20&elites=0");
+
+  // Fishing skill with a lure carries over to pools, and down to the most herbalism can reach.
+  const fishing = withKind(herb, "fish", prefs);
+  const lured = withKind({ ...fishing, filter: { ...fishing.filter, skill: 375 } }, "pool", prefs);
+  expect(encodeFarmQuery(lured)).toBe("?kind=pool&skill=375");
+  expect(encodeFarmQuery(withKind(lured, "herb", prefs))).toBe("?kind=herb&skill=300");
 });

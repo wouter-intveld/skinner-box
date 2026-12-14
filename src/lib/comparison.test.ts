@@ -12,7 +12,7 @@ import {
   type Comparison,
 } from "./comparison";
 import type { FarmFilter, FarmView } from "./farmView";
-import { priceZones, rankByIncome, zoneYields, type MarketPrice } from "./scoring";
+import { priceZones, rankByIncome, sourceValuer, zoneYields, type MarketPrice } from "./scoring";
 import { ORACLE_RATE, oraclePrices, oracleWorld } from "./testFixtures";
 
 const A = 1;
@@ -21,7 +21,7 @@ const C = 3;
 const D = 4;
 const mobs: FarmFilter = { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false };
 const rows = (prices: Map<number, MarketPrice> = oraclePrices, rate = ORACLE_RATE) =>
-  priceZones(zoneYields(oracleWorld, mobs), oracleWorld, prices, rate);
+  priceZones(zoneYields(oracleWorld, mobs, sourceValuer(oracleWorld, prices)), oracleWorld, prices, rate);
 const pick = (...ids: number[]): Comparison => ids.reduce((c, id) => toggleCompared(c, "mob", id), NO_COMPARISON);
 
 describe("picking zones", () => {
