@@ -25,12 +25,12 @@ const world: World = {
     { id: 3, name: "Empty" },
   ],
   items: { [ITEM]: {} as Item },
-  lootTables: { 9: [[ITEM, 0.5]] },
+  lootTables: { 9: { coin: 10, loot: [[ITEM, 0.5]] } },
   sources: [
     mob(1, [[1, 40]], [[ITEM, 0.01]]),
     mob(2, [[2, 5]], [], [[9, 1]]),
     mob(3, [[1, 10], [3, 7]], [[200, 1]]),
-    { kind: "herb", id: 4, name: "herb", skill: 1, zones: [[3, 2]], loot: [[ITEM, 1]], refs: [] },
+    { kind: "herb", id: 4, name: "herb", skill: 1, coin: 0, zones: [[3, 2]], loot: [[ITEM, 1]], refs: [] },
   ],
 };
 

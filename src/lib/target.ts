@@ -50,7 +50,7 @@ export const includesMobs = (found: ItemSource[], include: boolean) => include |
 /** Every mob, node, fishing area and pool that can yield the item, with the expected count per action. */
 export function itemSources(world: World, item: number): ItemSource[] {
   const tables = new Map<number, number>();
-  for (const [table, loot] of Object.entries(world.lootTables)) {
+  for (const [table, { loot }] of Object.entries(world.lootTables)) {
     const n = loot.find(([id]) => id === item)?.[1];
     if (n) tables.set(Number(table), n);
   }

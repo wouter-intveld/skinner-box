@@ -7,11 +7,16 @@ export interface Zone {
   fishing?: number;
 }
 
-interface SourceBase {
+export interface LootYield {
+  /** Expected copper before shared rolls, including opened containers. */
+  coin: number;
+  loot: Loot;
+}
+
+interface SourceBase extends LootYield {
   id: number;
   name: string;
   zones: [zoneId: number, spawns: number][];
-  loot: Loot;
   /** Shared loot tables this source rolls, with the expected number of rolls. */
   refs: [tableId: number, rolls: number][];
 }
@@ -21,8 +26,6 @@ export interface Mob extends SourceBase {
   level: [min: number, max: number];
   elite: boolean;
   hostile: boolean;
-  /** Average coin per kill, in copper. */
-  coin: number;
 }
 
 export interface GatherNode extends SourceBase {
@@ -91,6 +94,6 @@ export interface World {
   source: string;
   zones: Zone[];
   sources: Source[];
-  lootTables: Record<number, Loot>;
+  lootTables: Record<number, LootYield>;
   items: Record<number, Item>;
 }

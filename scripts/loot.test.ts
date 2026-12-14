@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { expectedLoot, indexLoot, openContainers, type LootRow } from "./loot";
+import { containerCoin, expectedLoot, indexLoot, openContainers, type LootRow } from "./loot";
 
 const row = (r: Partial<LootRow> & Pick<LootRow, "entry" | "item">): LootRow => ({
   chance: 100,
@@ -78,14 +78,29 @@ test("shared references are recorded with their expected rolls instead of expand
 
 test("containers are replaced by what opening them yields, nested ones included", () => {
   const contents = new Map([
-    [30, new Map([[10, 2], [31, 0.5]])],
-    [31, new Map([[11, 4]])],
+    [30, { coin: 0, items: new Map([[10, 2], [31, 0.5]]) }],
+    [31, { coin: 0, items: new Map([[11, 4]]) }],
   ]);
-  const opened = openContainers(new Map([[30, 0.1], [10, 1], [12, 0.2]]), contents);
+  const { items: opened, coin } = openContainers(new Map([[30, 0.1], [10, 1], [12, 0.2]]), contents);
+  expect(coin).toBe(0);
   expect(opened.get(10)).toBeCloseTo(1.2);
   expect(opened.get(11)).toBeCloseTo(0.2);
   expect(opened.get(12)).toBeCloseTo(0.2);
   expect(opened.has(30) || opened.has(31)).toBe(false);
+});
+
+test("container coin averages valid bounds and rejects reversed bounds", () => {
+  expect(containerCoin(0, 0)).toBe(0);
+  expect(containerCoin(47, 302)).toBe(174.5);
+  expect(() => containerCoin(100, 50)).toThrow(RangeError);
+});
+
+test("nested container coin scales with every opening, including money-only bags", () => {
+  const contents = new Map([
+    [30, { coin: 10, items: new Map([[31, 0.5]]) }],
+    [31, { coin: 60, items: new Map<number, number>() }],
+  ]);
+  expect(openContainers(new Map([[30, 0.25]]), contents).coin).toBe(10);
 });
 
 test("quest-only and conditional rows are skipped", () => {

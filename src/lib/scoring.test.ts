@@ -46,12 +46,12 @@ const world: World = {
     { id: 2, name: "Poor" },
   ],
   items: { 100: item(0), 200: item(1) },
-  lootTables: { 7: [[100, 2]] },
+  lootTables: { 7: { coin: 20, loot: [[100, 2]] } },
   sources: [
     { kind: "mob", id: 1, name: "Rich mob", level: [10, 12], elite: false, hostile: true, coin: 0, zones: [[1, 10]], loot: [[100, 1]], refs: [] },
     { kind: "mob", id: 2, name: "Poor mob", level: [10, 12], elite: false, hostile: true, coin: 5, zones: [[2, 10]], loot: [[200, 1]], refs: [] },
     { kind: "mob", id: 3, name: "Elite", level: [10, 12], elite: true, hostile: true, coin: 0, zones: [[2, 10]], loot: [[100, 50]], refs: [] },
-    { kind: "herb", id: 4, name: "Herb", skill: 50, zones: [[2, 1]], loot: [[100, 1]], refs: [] },
+    { kind: "herb", id: 4, name: "Herb", skill: 50, coin: 0, zones: [[2, 1]], loot: [[100, 1]], refs: [] },
   ],
 };
 const prices = new Map<number, MarketPrice>([[100, { ask: 100, sold24: 100, vol24: 24 * 1000 }]]);
@@ -74,8 +74,20 @@ test("shared loot tables count with their expected rolls in zones and per kill",
   };
   const [zone] = rankZones(shared, prices, settings);
   expect(itemYields(zone.yield.unitsPerAction, shared, prices, RATE)[0].perHour).toBeCloseTo(60);
-  expect(zone.goldPerHour).toBeCloseTo(60 * 100 * (1 - AH_CUT));
-  expect(sourceShares(zone.yield.sources, sourceValuer(shared, prices))[0].perAction).toBeCloseTo(100 * (1 - AH_CUT));
+  expect(zone.coinPerHour).toBe(600);
+  expect(zone.goldPerHour).toBeCloseTo(60 * (10 + 100 * (1 - AH_CUT)));
+  expect(sourceShares(zone.yield.sources, sourceValuer(shared, prices))[0].perAction).toBeCloseTo(10 + 100 * (1 - AH_CUT));
+});
+
+test("pool coin counts once per pool in source value and frequent income", () => {
+  const pools: World = {
+    ...world,
+    sources: [{ kind: "pool", id: 20, name: "Debris", catches: 3, coin: 180, zones: [[1, 4]], loot: [], refs: [] }],
+  };
+  const [zone] = rankZones(pools, prices, { ...settings, kind: "pool" });
+  expect(zone.coinPerHour).toBe(10800);
+  expect(zone.frequentPerHour).toBe(10800);
+  expect(sourceValuer(pools, prices)(pools.sources[0])).toBe(180);
 });
 
 test("level, elite and gathering-skill filters drop sources", () => {
@@ -94,7 +106,7 @@ describe("loot traversal invariants", () => {
       { id: 2, name: "Single" },
     ],
     items: { 100: item(0), 200: item(0), 300: item(7, true), 400: item(3) },
-    lootTables: { 7: [[100, 0.5], [200, 0.1]], 8: [[100, 0.25], [300, 1]] },
+    lootTables: { 7: { coin: 0, loot: [[100, 0.5], [200, 0.1]] }, 8: { coin: 0, loot: [[100, 0.25], [300, 1]] } },
     sources: [
       { kind: "mob", id: 1, name: "A", level: [10, 12], elite: false, hostile: true, coin: 40, zones: [[1, 30], [2, 5]], loot: [[100, 0.2], [400, 1]], refs: [[7, 2], [8, 1]] },
       { kind: "mob", id: 2, name: "B", level: [10, 12], elite: false, hostile: true, coin: 10, zones: [[1, 10]], loot: [[200, 0.3]], refs: [[7, 1]] },
@@ -128,7 +140,7 @@ describe("loot traversal invariants", () => {
     const value = sourceValuer(loot, book);
     for (const source of loot.sources) {
       const expanded = sourceLoot(source, loot).reduce((sum, [id, n]) => sum + n * unitValue(loot.items[id], book.get(id)), 0);
-      expect(value(source)).toBeCloseTo(expanded + (source.kind === "mob" ? source.coin : 0));
+      expect(value(source)).toBeCloseTo(expanded + source.coin);
     }
   });
 
@@ -292,7 +304,7 @@ describe("income accounting", () => {
       source: "test",
       zones: [{ id: 1, name: "Z" }],
       items: { 1: item(80) },
-      lootTables: { 7: [[1, 0.5]] },
+      lootTables: { 7: { coin: 0, loot: [[1, 0.5]] } },
       sources: [{ kind: "mob", id: 1, name: "m", level: [1, 1], elite: false, hostile: true, coin: 0, zones: [[1, 1]], loot: [[1, 0.5]], refs: [[7, 1]] }],
     };
     const f: Filter = { kind: "mob", minLevel: 1, maxLevel: 1, skill: 0, elites: false };
@@ -362,9 +374,9 @@ describe("fishing", () => {
     items: { 1: item(100), 2: item(10), 3: item(50) },
     lootTables: {},
     sources: [
-      { kind: "fish", id: 10, name: "Rich coast", skill: 100, zones: [[1, 1]], loot: [[1, 1]], refs: [] },
-      { kind: "fish", id: 11, name: "Poor lake", skill: -20, zones: [[1, 1]], loot: [[2, 1]], refs: [] },
-      { kind: "pool", id: 20, name: "Wreckage", catches: 3, zones: [[1, 4], [2, 2]], loot: [[3, 1.8]], refs: [] },
+      { kind: "fish", id: 10, name: "Rich coast", skill: 100, coin: 0, zones: [[1, 1]], loot: [[1, 1]], refs: [] },
+      { kind: "fish", id: 11, name: "Poor lake", skill: -20, coin: 0, zones: [[1, 1]], loot: [[2, 1]], refs: [] },
+      { kind: "pool", id: 20, name: "Wreckage", catches: 3, coin: 0, zones: [[1, 4], [2, 2]], loot: [[3, 1.8]], refs: [] },
     ],
   };
   const none = new Map<number, MarketPrice>();

@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { csv, rows } from "./sql";
-import { expectedLoot, indexLoot, openContainers, type LootRow, type LootTable } from "./loot";
+import { containerCoin, expectedLoot, indexLoot, openContainers, type ExpectedLoot, type LootRow, type LootTable } from "./loot";
 import {
   sourceKey,
   type Item,
   type Loot,
+  type LootYield,
   type Point,
   type Rect,
   type Source,
@@ -102,9 +103,12 @@ const round = (n: number) => Number(n.toPrecision(4));
 const scale = (loot: Loot, factor: number): Loot => loot.map(([item, n]) => [item, round(n * factor)]);
 
 // Containers that open without a key (crates, trunks, clams) count as their contents.
-function toLoot(expected: Map<number, number>): Loot {
-  return [...openContainers(expected, containers)].filter(([, n]) => n >= 0.0005).map(([item, n]) => [item, round(n)]);
+function toLoot(expected: Map<number, number>): LootYield {
+  const { coin, items } = openContainers(expected, containers);
+  return { coin, loot: [...items].filter(([, n]) => n >= 0.0005).map(([item, n]) => [item, round(n)]) };
 }
+
+const hasLoot = ({ coin, loot }: LootYield) => coin > 0 || loot.length > 0;
 
 const sql = await cached(`${DUMP}.sql`, DUMP_URL, true);
 const zoneNames = new Map(
@@ -135,22 +139,24 @@ const peacefulTemplates = new Set(
 const refs = indexLoot(lootRows(sql, "reference_loot_template"));
 const itemTemplates = rows(sql, "item_template");
 const itemLoot = indexLoot(lootRows(sql, "item_loot_template"));
-const containers = new Map(
-  itemTemplates
-    .filter((t) => Number(t.Flags) & ITEM_FLAG_OPENABLE && Number(t.lockid) === 0 && itemLoot.has(Number(t.entry)))
-    .map((t) => [Number(t.entry), expectedLoot(itemLoot, refs, Number(t.entry))]),
-);
-const sharedTables = new Map<number, Loot>();
+const containers = new Map<number, ExpectedLoot>();
+for (const t of itemTemplates) {
+  if (!(Number(t.Flags) & ITEM_FLAG_OPENABLE) || Number(t.lockid) !== 0) continue;
+  const id = Number(t.entry);
+  const coin = containerCoin(Number(t.minMoneyLoot), Number(t.maxMoneyLoot));
+  if (coin || itemLoot.has(id)) containers.set(id, { coin, items: expectedLoot(itemLoot, refs, id) });
+}
+const sharedTables = new Map<number, LootYield>();
 const sharedTable = (ref: number) => {
   if (!sharedTables.has(ref)) sharedTables.set(ref, toLoot(expectedLoot(refs, refs, ref)));
   return sharedTables.get(ref)!;
 };
-function roll(table: LootTable, entry: number): Pick<Source, "loot" | "refs"> {
+function roll(table: LootTable, entry: number): Pick<Source, "coin" | "loot" | "refs"> {
   const shared = new Map<number, number>();
   const loot = toLoot(expectedLoot(table, refs, entry, shared));
   return {
-    loot,
-    refs: [...shared].filter(([ref]) => sharedTable(ref).length > 0).map(([ref, rolls]) => [ref, round(rolls)]),
+    ...loot,
+    refs: [...shared].filter(([ref]) => hasLoot(sharedTable(ref))).map(([ref, rolls]) => [ref, round(rolls)]),
   };
 }
 
@@ -168,9 +174,9 @@ for (const t of rows(sql, "creature_template")) {
   const id = Number(t.Entry);
   const where = units.spawns.get(id);
   if (!where?.size || units.friendly.has(id) || peacefulTemplates.has(Number(t.Faction))) continue;
-  const { loot, refs: tables } = roll(creatureLoot, Number(t.LootId));
-  const coin = (Number(t.MinLootGold) + Number(t.MaxLootGold)) / 2;
-  if (loot.length === 0 && tables.length === 0 && coin === 0) continue;
+  const drops = roll(creatureLoot, Number(t.LootId));
+  drops.coin += (Number(t.MinLootGold) + Number(t.MaxLootGold)) / 2;
+  if (!hasLoot(drops) && !drops.refs.length) continue;
   addSource(
     {
       kind: "mob",
@@ -179,9 +185,7 @@ for (const t of rows(sql, "creature_template")) {
       level: [Number(t.MinLevel), Number(t.MaxLevel)],
       elite: Number(t.Rank) > 0,
       hostile: hostileTemplates.has(Number(t.Faction)),
-      coin,
-      loot,
-      refs: tables,
+      ...drops,
     },
     where,
   );
@@ -204,16 +208,17 @@ for (const t of rows(sql, "gameobject_template")) {
   if (Number(t.type) === GAMEOBJECT_TYPE_FISHINGHOLE) {
     // A pool yields between data2 and data3 catches, each one roll of its loot.
     const catches = (Number(t.data2) + Math.max(Number(t.data2), Number(t.data3))) / 2;
-    const { loot, refs: tables } = roll(objectLoot, Number(t.data1));
-    if (loot.length === 0 && tables.length === 0) continue;
+    const drops = roll(objectLoot, Number(t.data1));
+    if (!hasLoot(drops) && !drops.refs.length) continue;
     addSource(
       {
         kind: "pool",
         id: Number(t.entry),
         name: String(t.name),
         catches,
-        loot: scale(loot, catches),
-        refs: tables.map(([ref, rolls]) => [ref, round(rolls * catches)]),
+        coin: drops.coin * catches,
+        loot: scale(drops.loot, catches),
+        refs: scale(drops.refs, catches),
       },
       where,
     );
@@ -221,16 +226,15 @@ for (const t of rows(sql, "gameobject_template")) {
   }
   const gather = gatherSkill.get(Number(t.data0));
   if (Number(t.type) !== GAMEOBJECT_TYPE_CHEST || !gather) continue;
-  const { loot, refs: tables } = roll(objectLoot, Number(t.data1));
-  if (loot.length === 0 && tables.length === 0) continue;
+  const drops = roll(objectLoot, Number(t.data1));
+  if (!hasLoot(drops) && !drops.refs.length) continue;
   addSource(
     {
       kind: gather.kind,
       id: Number(t.entry),
       name: String(t.name),
       skill: gather.skill,
-      loot,
-      refs: tables,
+      ...drops,
     },
     where,
   );
@@ -270,8 +274,8 @@ const fishingLoot = indexLoot(lootRows(sql, "fishing_loot_template"));
 for (const area of fishingLoot.keys()) {
   const zone = zoneOf(area);
   if (!zoneIds.has(zone) || !zoneNames.has(area)) continue;
-  const { loot, refs: tables } = roll(fishingLoot, area);
-  if (loot.length === 0 && tables.length === 0) continue;
+  const drops = roll(fishingLoot, area);
+  if (!hasLoot(drops) && !drops.refs.length) continue;
   const rect = area !== zone ? areaRects.get(area) : undefined;
   sources.push({
     kind: "fish",
@@ -279,8 +283,7 @@ for (const area of fishingLoot.keys()) {
     name: zoneNames.get(area)!,
     skill: fishingSkill.get(area) ?? fishingSkill.get(zone) ?? 0,
     ...(rect && { rect }),
-    loot,
-    refs: tables,
+    ...drops,
     zones: [[zone, 1]],
   });
 }
@@ -291,10 +294,10 @@ const zones: Zone[] = [...zoneIds]
   .sort((a, b) => a.name.localeCompare(b.name));
 for (const s of sources) s.zones = s.zones.filter(([zone]) => zoneNames.has(zone) && !BATTLEGROUNDS.has(zone));
 
-const lootTables: Record<number, Loot> = {};
+const lootTables: World["lootTables"] = {};
 for (const s of sources) for (const [ref] of s.refs) lootTables[ref] = sharedTable(ref);
 const used = new Set(
-  [...sources.map((s) => s.loot), ...Object.values(lootTables)].flatMap((loot) => loot.map(([item]) => item)),
+  [...sources, ...Object.values(lootTables)].flatMap(({ loot }) => loot.map(([item]) => item)),
 );
 const items: Record<number, Item> = {};
 for (const t of itemTemplates) {

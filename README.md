@@ -87,8 +87,8 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 ## Scoring
 
 - A zone's value per kill, node or pool is the spawn-weighted average over the mobs, nodes or pools in that zone that pass the filters.
-- Gold per hour = kills, nodes, casts or pools per hour × expected loot × item value, plus coin for mobs. Each kind of farm has its own rate, saved with your preferences: 60 kills or nodes, 240 casts and 20 pools per hour by default.
-- Containers that open without a key (fishing crates and trunks, clams, bloated fish, Message in a Bottle) count as their expected contents, for every source. Locked chests and lockboxes count as the item itself, at its auction or vendor price.
+- Gold per hour = kills, nodes, casts or pools per hour × (expected item value + expected coin per action). Each kind of farm has its own rate, saved with your preferences: 60 kills or nodes, 240 casts and 20 pools per hour by default.
+- Containers that open without a key (fishing crates and trunks, clams, bloated fish, Message in a Bottle) contribute their expected items and coin, including contents of nested containers. Mob coin also includes kill money. Pool coin covers all catches in the pool. Locked chests and lockboxes count as the item itself, at its auction or vendor price.
 - An item sells at the lower of its cheapest listing and its average sale price over the last 24h, minus the 5% AH cut. This keeps a sold-out market with only overpriced listings left from inflating the value.
 - Units beyond the item's 24h sales volume per hour are valued at the vendor price. Soulbound items and items without sales are always vendored.
 - Shared loot tables (world drops) are stored once in `world.json` and rolled per source with their expected number of rolls.

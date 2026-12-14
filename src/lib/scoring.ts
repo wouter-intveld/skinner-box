@@ -1,4 +1,4 @@
-import type { Item, Loot, Source, SourceKind, World, Zone } from "./world";
+import type { Item, Loot, LootYield, Source, SourceKind, World, Zone } from "./world";
 
 export interface MarketPrice {
   ask: number;
@@ -110,7 +110,9 @@ function auctionNet(item: Item, price: MarketPrice | undefined): number {
   return price && !item.soulbound && price.vol24 > 0 ? fairPrice(price) * (1 - AH_CUT) : 0;
 }
 
-const coinOf = (source: Source) => (source.kind === "mob" ? source.coin : 0);
+export function coinOf(source: Source, world: World): number {
+  return source.refs.reduce((sum, [table, rolls]) => sum + rolls * world.lootTables[table].coin, source.coin);
+}
 
 export function unitValue(item: Item, price: MarketPrice | undefined): number {
   return Math.max(item.vendor, auctionNet(item, price));
@@ -119,21 +121,21 @@ export function unitValue(item: Item, price: MarketPrice | undefined): number {
 export function sourceLoot(source: Source, world: World): Loot {
   const total = new Map(source.loot);
   for (const [table, rolls] of source.refs) {
-    for (const [id, n] of world.lootTables[table]) total.set(id, (total.get(id) ?? 0) + rolls * n);
+    for (const [id, n] of world.lootTables[table].loot) total.set(id, (total.get(id) ?? 0) + rolls * n);
   }
   return [...total];
 }
 
 /** Values sources per kill, gather, catch or pool, computing each shared table only once. */
 export function sourceValuer(world: World, prices: Map<number, MarketPrice>): SourceValuer {
-  const lootValue = (loot: Loot) => loot.reduce((sum, [id, n]) => sum + n * unitValue(world.items[id], prices.get(id)), 0);
+  const lootValue = ({ coin, loot }: LootYield) => loot.reduce((sum, [id, n]) => sum + n * unitValue(world.items[id], prices.get(id)), coin);
   const tables = new Map<number, number>();
   const tableValue = (table: number) => {
     if (!tables.has(table)) tables.set(table, lootValue(world.lootTables[table]));
     return tables.get(table)!;
   };
   return (source: Source) =>
-    coinOf(source) + lootValue(source.loot) + source.refs.reduce((sum, [table, rolls]) => sum + rolls * tableValue(table), 0);
+    lootValue(source) + source.refs.reduce((sum, [table, rolls]) => sum + rolls * tableValue(table), 0);
 }
 
 /** A zone's sources with their value per kill, gather, cast or pool, best first. It does not depend on the farming rate. */
@@ -173,12 +175,12 @@ export function zoneYields(world: World, filter: Filter, value: SourceValuer): Z
     let coin = 0;
     for (const { source, spawns: n, catches } of farmed) {
       const share = (n / farmedSpawns) * catches;
-      coin += share * coinOf(source);
+      coin += share * coinOf(source, world);
       for (const [id, count] of source.loot) units.set(id, (units.get(id) ?? 0) + share * count);
       for (const [table, rolls] of source.refs) tableRolls.set(table, (tableRolls.get(table) ?? 0) + share * rolls);
     }
     for (const [table, rolls] of tableRolls) {
-      for (const [id, count] of world.lootTables[table]) units.set(id, (units.get(id) ?? 0) + rolls * count);
+      for (const [id, count] of world.lootTables[table].loot) units.set(id, (units.get(id) ?? 0) + rolls * count);
     }
     yields.push({ zone, spawns, coinPerAction: coin, unitsPerAction: units, sources });
   }

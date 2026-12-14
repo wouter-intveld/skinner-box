@@ -1,7 +1,7 @@
 <script lang="ts">
   import Money from "./Money.svelte";
   import type { PriceBook } from "./prices";
-  import { fairPrice, sourceLoot, unitValue } from "./scoring";
+  import { coinOf, fairPrice, sourceLoot, unitValue } from "./scoring";
   import { TIP_MARGIN, tipLeft } from "./tipPosition";
   import { tooltip } from "./tooltip.svelte";
   import { KIND_TEXT, formatOdds, formatPercent } from "./format";
@@ -101,6 +101,7 @@
     {:else}
       {@const { source: s, spawns, catches, perAction } = tooltip.tip.share}
       {@const text = KIND_TEXT[s.kind]}
+      {@const coin = coinOf(s, world)}
       <!-- Open water loot is per catch, while its value per cast counts the casts that catch nothing. -->
       {@const per = s.kind === "fish" ? "catch" : text.action}
       {@const drops = sourceLoot(s, world)
@@ -143,7 +144,7 @@
         </table>
         {#if drops.length > SOURCE_DROPS}<p class="dim">+{drops.length - SOURCE_DROPS} more drops</p>{/if}
       {/if}
-      {#if s.kind === "mob" && s.coin}<p class="money-line">Coin: <Money copper={s.coin} /></p>{/if}
+      {#if coin}<p class="money-line">Coin: <Money copper={coin} /></p>{/if}
     {/if}
   </div>
 {/if}

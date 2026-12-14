@@ -38,25 +38,35 @@ export function indexLoot(rows: LootRow[]): LootTable {
  */
 const MAX_NESTING = 5;
 
+export type ExpectedLoot = { readonly coin: number; readonly items: Map<number, number> };
+
+export function containerCoin(min: number, max: number): number {
+  if (!(0 <= min && min <= max && Number.isFinite(max))) throw new RangeError(`Invalid container money: ${min}..${max}`);
+  return (min + max) / 2;
+}
+
 /**
  * Replaces each container in `expected` with what opening it yields, nested containers included.
  * `contents` holds the expected yield of one opening for every item that opens without a key.
  */
 export function openContainers(
   expected: Map<number, number>,
-  contents: Map<number, Map<number, number>>,
+  contents: Map<number, ExpectedLoot>,
   depth = 0,
-): Map<number, number> {
+): ExpectedLoot {
   const out = new Map<number, number>();
+  let coin = 0;
   for (const [item, n] of expected) {
     const inside = depth < MAX_NESTING ? contents.get(item) : undefined;
     if (!inside) {
       out.set(item, (out.get(item) ?? 0) + n);
       continue;
     }
-    for (const [id, m] of openContainers(inside, contents, depth + 1)) out.set(id, (out.get(id) ?? 0) + n * m);
+    const nested = openContainers(inside.items, contents, depth + 1);
+    coin += n * (inside.coin + nested.coin);
+    for (const [id, m] of nested.items) out.set(id, (out.get(id) ?? 0) + n * m);
   }
-  return out;
+  return { coin, items: out };
 }
 
 // Average the part of the roll left for this row over all sets of predecessors.
