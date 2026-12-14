@@ -4,7 +4,7 @@
   export const TOP_SOURCES = 4;
 
   const RANK_PINS = ["green", "blue", "purple", "red"];
-  const RANK_RINGS = ["#3ddc5a", "#3aa8ff", "#c060ff", "#ff4040"];
+  export const RANK_RINGS = ["#3ddc5a", "#3aa8ff", "#c060ff", "#ff4040"];
   const TRACKING_ICON: Record<string, string> = {
     herb: iconUrl("inv_misc_flower_02", "small"),
     ore: iconUrl("spell_nature_earthquake", "small"),

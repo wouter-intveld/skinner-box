@@ -126,6 +126,13 @@
   const detail = $derived(ranked.find((z) => z.zone.id === detailId));
   const detailYield = $derived(yields.find((y) => y.zone.id === detailId));
   const detailSources = $derived(detailYield && value ? sourceShares(detailYield.sources, value) : []);
+  // Open water has few places to pin, so its map adds the zone's pools you can fish: their spots mark fishable water.
+  const poolShares = $derived.by(() => {
+    if (!world || !value || filter?.kind !== "fish") return [];
+    const pools = zoneYields(world, { ...filter, kind: "pool" }, value).find((y) => y.zone.id === detailId);
+    return pools ? sourceShares(pools.sources, value) : [];
+  });
+  const mapSources = $derived([...detailSources, ...poolShares]);
   const detailItems = $derived(
     detailYield && world && book
       ? itemYields(detailYield.unitsPerAction, world, book.prices, rate).slice(0, SHOWN_ITEMS)
@@ -524,7 +531,7 @@
 
         <Workspace>
           {#snippet map()}
-            <ZoneMap zone={detail.zone.id} sources={detailSources} {ranks} bind:highlight />
+            <ZoneMap zone={detail.zone.id} sources={mapSources} {ranks} bind:highlight />
           {/snippet}
           {#snippet side()}
             <IncomeBreakdown zone={detail} {minutes} {mode} />

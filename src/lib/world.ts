@@ -35,6 +35,8 @@ export interface FishingArea extends SourceBase {
   kind: "fish";
   /** Fishing skill the area needs; it can be negative, which only raises the catch chance at low skill. */
   skill: number;
+  /** Where a subzone lies on its zone map; absent for a whole zone and for subzones the map does not outline. */
+  rect?: Rect;
 }
 
 /** A fishing pool. Loot is per pool, all its catches together; it needs the fishing skill of the zone it spawns in. */
@@ -49,6 +51,9 @@ export type Source = Mob | GatherNode | FishingArea | FishingPool;
 export type Loot = [itemId: number, expectedCount: number][];
 
 export type Point = [x: number, y: number];
+
+/** A rectangle in percent of the zone map, like `Point`. */
+export type Rect = [left: number, top: number, right: number, bottom: number];
 
 /** Spawn points in one zone, in percent of the zone map, keyed by `sourceKey`. */
 export type ZoneSpawns = Record<string, Point[]>;

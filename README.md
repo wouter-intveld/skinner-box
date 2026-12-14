@@ -76,7 +76,7 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 | --- | --- | --- |
 | Prices, 24h volume, item icons | [auctionhouse.tk.gg](https://auctionhouse.tk.gg/data/) `/api/m/{market}` | Live in the browser, cached 15 minutes |
 | Loot tables, coin, levels, vendor prices, fishing loot and skill per area, container contents | [cmangos classic-db](https://github.com/cmangos/classic-db) `Full_DB` dump | Build time |
-| Which zone each fishing subzone belongs to | `AreaTable` from [wago.tools](https://wago.tools/db2/AreaTable) | Build time |
+| Which zone each fishing subzone belongs to, and where it lies on the map | `AreaTable` and `WorldMapOverlay` from [wago.tools](https://wago.tools/db2/AreaTable) | Build time |
 | Spawns per zone | [pfQuest](https://github.com/shagu/pfQuest) `db/units.lua`, `db/objects.lua` | Build time |
 | Herb and ore skill requirements | `data/sources/Lock.csv` from [wago.tools](https://wago.tools/db2/Lock) | Build time |
 | Which NPCs are not farmable (guards, Argent Dawn, goblin towns) | `data/sources/FactionTemplate.csv`, `Faction.csv` from wago.tools, plus pfQuest's friendly flag | Build time |
@@ -101,6 +101,7 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 - **Pools** (`kind=pool`) are scored per pool, like nodes. A pool's loot is its average number of catches (for example 3 for Floating Wreckage, 4 for fish schools) times one roll of its loot. A pool needs the fishing skill of the zone it spawns in. Several pool types share the same spots in a zone, so the spawn-weighted average already counts how often a spot is Floating Wreckage rather than a fish school.
 - Catch chance does not shrink a pool's loot, since only a catch uses up the pool; it only costs time, which the pools-per-hour rate covers.
 - Seasonal catches (Summer Bass, Winter Squid) are left out, like every other loot row with a condition.
+- Open water has no spawn points. On the Fishing map, a subzone is outlined where the game's world map outlines it, and the zone's pools you can fish are pinned, since their spots mark fishable water. A whole zone, and coasts and seas the world map does not outline, get no outline.
 
 ### Income breakdown
 

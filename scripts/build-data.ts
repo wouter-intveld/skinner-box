@@ -7,6 +7,7 @@ import {
   type Item,
   type Loot,
   type Point,
+  type Rect,
   type Source,
   type World,
   type Zone,
@@ -17,6 +18,11 @@ const DUMP = "ClassicDB_1_12_1_z2815";
 const DUMP_URL = `https://raw.githubusercontent.com/cmangos/classic-db/master/Full_DB/${DUMP}.sql.gz`;
 const PFQUEST = "https://raw.githubusercontent.com/shagu/pfQuest/master/db";
 const AREA_TABLE_URL = "https://wago.tools/db2/AreaTable/csv?build=1.15.8.63829";
+const MAP_OVERLAY_URL = "https://wago.tools/db2/WorldMapOverlay/csv?build=1.15.8.63829";
+// World map overlays are placed on a 1002 x 668 canvas, the frame of the zone map images.
+const MAP_WIDTH = 1002;
+const MAP_HEIGHT = 668;
+const OVERLAY_AREAS = 4;
 const CACHE = `${process.env.TMPDIR ?? "/tmp"}/skinner-box`;
 const OUT = "public/data/world.json";
 const SPAWNS_DIR = "public/data/spawns";
@@ -241,6 +247,24 @@ const zoneOf = (area: number) => {
   for (let i = 0; i < MAX_AREA_DEPTH && parentArea.get(id); i++) id = parentArea.get(id)!;
   return id;
 };
+// The hover rectangle of a subzone's map overlay outlines where it lies; an overlay can serve several areas.
+const areaRects = new Map<number, Rect>();
+for (const o of csv(await cached("WorldMapOverlay.csv", MAP_OVERLAY_URL))) {
+  const x = (v: string) => round((Number(v) / MAP_WIDTH) * 100);
+  const y = (v: string) => round((Number(v) / MAP_HEIGHT) * 100);
+  const rect: Rect = [x(o.HitRectLeft), y(o.HitRectTop), x(o.HitRectRight), y(o.HitRectBottom)];
+  for (let i = 0; i < OVERLAY_AREAS; i++) {
+    const area = Number(o[`AreaID_${i}`]);
+    if (!area) continue;
+    const known = areaRects.get(area);
+    areaRects.set(
+      area,
+      known
+        ? [Math.min(known[0], rect[0]), Math.min(known[1], rect[1]), Math.max(known[2], rect[2]), Math.max(known[3], rect[3])]
+        : rect,
+    );
+  }
+}
 const fishingSkill = new Map(rows(sql, "skill_fishing_base_level").map((r) => [Number(r.entry), Number(r.skill)]));
 const fishingLoot = indexLoot(lootRows(sql, "fishing_loot_template"));
 for (const area of fishingLoot.keys()) {
@@ -248,11 +272,13 @@ for (const area of fishingLoot.keys()) {
   if (!zoneIds.has(zone) || !zoneNames.has(area)) continue;
   const { loot, refs: tables } = roll(fishingLoot, area);
   if (loot.length === 0 && tables.length === 0) continue;
+  const rect = area !== zone ? areaRects.get(area) : undefined;
   sources.push({
     kind: "fish",
     id: area,
     name: zoneNames.get(area)!,
     skill: fishingSkill.get(area) ?? fishingSkill.get(zone) ?? 0,
+    ...(rect && { rect }),
     loot,
     refs: tables,
     zones: [[zone, 1]],

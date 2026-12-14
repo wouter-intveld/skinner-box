@@ -1,10 +1,10 @@
 <script lang="ts">
-  import Pin from "./Pin.svelte";
+  import Pin, { RANK_RINGS } from "./Pin.svelte";
   import type { SourceShare } from "./scoring";
   import { ZoneSpawnLoader } from "./spawns.svelte";
   import { hideTip, moveTip, showTip } from "./tooltip.svelte";
   import { zoneMapUrl } from "./urls";
-  import { sourceKey, type Point } from "./world";
+  import { sourceKey, type Point, type Rect } from "./world";
 
   let {
     zone,
@@ -24,16 +24,25 @@
     share: SourceShare;
     key: string;
     points: Point[];
+    /** Open water has no spawn points; a subzone the map outlines shows as an area instead. */
+    rect?: Rect;
   }
 
   const layers: Layer[] = $derived(
-    sources.map((share) => ({ share, key: sourceKey(share.source), points: spawns[sourceKey(share.source)] ?? [] })).reverse(),
+    sources
+      .map((share) => ({
+        share,
+        key: sourceKey(share.source),
+        points: spawns[sourceKey(share.source)] ?? [],
+        rect: share.source.kind === "fish" ? share.source.rect : undefined,
+      }))
+      .reverse(),
   );
   const shareByKey = $derived(new Map(layers.map((l) => [l.key, l.share])));
   const lit = $derived(highlight === undefined ? undefined : layers.find((l) => l.key === highlight));
 
   function hover(e: MouseEvent) {
-    const key = (e.target as Element).closest(".spot")?.closest<HTMLElement>(".layer")?.dataset.key;
+    const key = (e.target as Element).closest(".spot, .area")?.closest<HTMLElement>(".layer")?.dataset.key;
     const share = key ? shareByKey.get(key) : undefined;
     if (!share) return leave();
     if (highlight === key) return moveTip(e);
@@ -62,8 +71,12 @@
     spot instead cost over half a second of style recalculation in the densest zones.
   -->
   <div class="spots">
+    <!-- Areas go below every pin, so a pin inside an area can still be hovered. -->
     {#each layers as layer (layer.key)}
-      {@render spots(layer, false)}
+      {#if layer.rect}{@render spots(layer, false)}{/if}
+    {/each}
+    {#each layers as layer (layer.key)}
+      {#if !layer.rect}{@render spots(layer, false)}{/if}
     {/each}
   </div>
   {#if lit}
@@ -82,6 +95,19 @@
     data-key={layer.key}
     aria-hidden={overlay || undefined}
   >
+    {#if layer.rect}
+      {@const [left, top, right, bottom] = layer.rect}
+      <span
+        class="area"
+        style:left="{left}%"
+        style:top="{top}%"
+        style:width="{right - left}%"
+        style:height="{bottom - top}%"
+        style:--ring={rank === undefined ? undefined : RANK_RINGS[rank]}
+        role="img"
+        aria-label={source.name}
+      ></span>
+    {/if}
     {#each layer.points as [x, y], i (i)}
       <span class="spot" style:left="{x}%" style:top="{y}%" role="img" aria-label={source.name}>
         <Pin {source} {rank} />
@@ -146,6 +172,16 @@
   }
   .node.ranked .spot {
     --size: 17px;
+  }
+  .area {
+    position: absolute;
+    border: 2px dashed var(--ring, rgb(255 255 255 / 0.7));
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--ring, #fff) 14%, transparent);
+  }
+  .lit .area {
+    border-style: solid;
+    background: color-mix(in srgb, var(--ring, #fff) 28%, transparent);
   }
   .lit .spot {
     opacity: 1;
