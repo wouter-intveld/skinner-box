@@ -2,14 +2,21 @@
   import Money from "./Money.svelte";
   import { isPlainClick } from "./navigation.svelte";
   import type { ZoneResult } from "./scoring";
+  import { forSession } from "./session";
 
   let {
     zones,
+    minutes,
     selected,
     href,
     onselect,
-  }: { zones: ZoneResult[]; selected: number | undefined; href: (zone: number) => string; onselect: (zone: number) => void } =
-    $props();
+  }: {
+    zones: ZoneResult[];
+    minutes: number;
+    selected: number | undefined;
+    href: (zone: number) => string;
+    onselect: (zone: number) => void;
+  } = $props();
 
   const COLLAPSED = 10;
   let showAll = $state(false);
@@ -38,7 +45,7 @@
         >
           <span class="rank">{i + 1}</span>
           <span class="name">{z.zone.name}</span>
-          <span class="gph"><Money copper={z.goldPerHour} /><small>/h</small></span>
+          <span class="earnings"><Money copper={forSession(z.goldPerHour, minutes)} /> <small>in {minutes} min</small></span>
           <span class="bar" style:width="{(z.goldPerHour / top) * 100}%"></span>
         </a>
       </li>
@@ -76,7 +83,7 @@
     width: 100%;
     display: grid;
     grid-template-columns: auto 1fr;
-    grid-template-areas: "rank name" "rank gph";
+    grid-template-areas: "rank name" "rank earnings";
     align-items: center;
     column-gap: 0.6rem;
     row-gap: 0.1rem;
@@ -117,13 +124,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .gph {
-    grid-area: gph;
+  .earnings {
+    grid-area: earnings;
     font-size: 0.85rem;
   }
-  .gph small {
+  .earnings small {
     color: var(--muted);
-    margin-left: 0.15em;
+    white-space: nowrap;
   }
   .bar {
     position: absolute;
@@ -140,6 +147,11 @@
   @media (max-width: 860px) {
     ol {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 480px) {
+    .earnings small {
+      display: block;
     }
   }
 </style>

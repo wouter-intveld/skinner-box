@@ -335,6 +335,7 @@
   <main>
     <ZoneGrid
       zones={ranked}
+      {minutes}
       selected={detail?.zone.id}
       href={(zone) => encodeFarmQuery({ ...view, zone })}
       onselect={(zone) => nav.go({ ...view, zone })}
