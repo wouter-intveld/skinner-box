@@ -2,7 +2,8 @@ import type { MarketPrice } from "./scoring";
 
 export const API = "https://auctionhouse.tk.gg/api";
 const CACHE_NAME = "tk-prices";
-const CACHE_MS = 15 * 60 * 1000;
+/** How long tk.gg prices count as fresh, in the cache and on screen. */
+export const CACHE_MS = 15 * 60 * 1000;
 const FETCHED_AT = "x-fetched-at";
 
 export const RULESETS: Record<number, string> = { 1: "PvP", 2: "Normal", 3: "Hardcore", 4: "Roleplay", 5: "RP-PvP" };

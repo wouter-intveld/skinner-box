@@ -197,6 +197,164 @@ test("an all-houses selection waits for the market list, then loads every house"
   expect(m.loaded).toMatchObject({ key: "all-eu-1", houses: ["eu-2-110", "eu-2-113"] });
 });
 
+const MINUTE = 60_000;
+const STALE = 15 * MINUTE;
+
+/** A clock the test sets by hand. `every` keeps the tick so the test can run it. */
+function clock(start = 0) {
+  const c = {
+    at: start,
+    ticks: [] as (() => void)[],
+    stopped: 0,
+    now: () => c.at,
+    every: (tick: () => void, ms: number) => {
+      expect(ms).toBe(MINUTE);
+      c.ticks.push(tick);
+      return () => void c.stopped++;
+    },
+  };
+  return c;
+}
+
+class Tab extends EventTarget {
+  visibilityState: DocumentVisibilityState = "visible";
+  show(state: DocumentVisibilityState) {
+    this.visibilityState = state;
+    this.dispatchEvent(new Event("visibilitychange"));
+  }
+  return() {
+    this.show("hidden");
+    this.show("visible");
+  }
+}
+
+async function loadedAtStart(c: ReturnType<typeof clock>) {
+  const m = new MarketPrices(c);
+  await withMarkets(m);
+  const load = m.load("eu-2-111");
+  (await net.next("/m/eu-2-111")).answer(overview(111));
+  await load;
+  return m;
+}
+
+test("returning to the tab reloads the prices once, and only when they are 15 minutes old", async () => {
+  const c = clock();
+  const m = await loadedAtStart(c);
+  const tab = new Tab();
+  const stop = m.listen(tab);
+
+  c.at = STALE - 1;
+  tab.return();
+  expect(m.now).toBe(STALE - 1);
+  expect(m.pending).toBeUndefined();
+
+  c.at = STALE;
+  tab.return();
+  tab.return();
+  tab.show("visible");
+  expect(m.pending).toBe("eu-2-111");
+  expect(m.loaded?.book.snapshot).toBe(111);
+  const refresh = m.refreshStale();
+  (await net.next("/m/eu-2-111")).answer(overview(222));
+  await refresh;
+  expect(net.requests("/m/eu-2-111")).toBe(2);
+  expect(m.loaded).toMatchObject({ key: "eu-2-111", loadedAt: STALE });
+  expect(m.loaded?.book.snapshot).toBe(222);
+  expect(m.pending).toBeUndefined();
+
+  stop();
+  c.at = 3 * STALE;
+  tab.return();
+  expect(m.pending).toBeUndefined();
+  expect(net.requests("/m/eu-2-111")).toBe(2);
+});
+
+test("a failed reload on return keeps the old prices and shows the error", async () => {
+  const c = clock();
+  const m = await loadedAtStart(c);
+  const tab = new Tab();
+  m.listen(tab);
+
+  c.at = 20 * MINUTE;
+  tab.return();
+  const refresh = m.refreshStale();
+  (await net.next("/m/eu-2-111")).answer("busy", 503);
+  await refresh;
+  expect(m.loaded).toMatchObject({ key: "eu-2-111", loadedAt: 0 });
+  expect(m.loaded?.book.snapshot).toBe(111);
+  expect(m.error).toEqual({ key: "eu-2-111", message: "tk.gg prices for eu-2-111: HTTP 503" });
+  expect(m.pending).toBeUndefined();
+});
+
+test("a refresh for a market switched away from does not block a refresh of the market selected again", async () => {
+  const c = clock();
+  const m = new MarketPrices(c);
+  await withMarkets(m);
+  let load = m.load("eu-2-110");
+  (await net.next("/m/eu-2-110")).answer(overview(110));
+  await load;
+  const tab = new Tab();
+  m.listen(tab);
+
+  c.at = STALE;
+  load = m.load("eu-2-113");
+  (await net.next("/m/eu-2-113")).answer("busy", 503);
+  await load;
+  tab.return();
+  expect(m.pending).toBe("eu-2-113");
+  const staleRetry = await net.next("/m/eu-2-113");
+
+  await m.load("eu-2-110");
+  expect(m.pending).toBeUndefined();
+  tab.return();
+  tab.return();
+  expect(m.pending).toBe("eu-2-110");
+  const refresh = m.refreshStale();
+  staleRetry.answer(overview(113));
+  (await net.next("/m/eu-2-110")).answer(overview(220));
+  await refresh;
+  expect(m.loaded).toMatchObject({ key: "eu-2-110", loadedAt: STALE });
+  expect(m.loaded?.book.snapshot).toBe(220);
+  expect(net.requests("/m/eu-2-110")).toBe(2);
+  expect(net.requests("/m/eu-2-113")).toBe(2);
+});
+
+test("a failed refresh while the market list is down shows both failures", async () => {
+  const c = clock();
+  const m = new MarketPrices(c);
+  const early = m.load("eu-2-111");
+  (await net.next("/m/eu-2-111")).answer(overview(111));
+  await early;
+  const list = m.loadMarkets();
+  (await net.next("/markets")).answer("down", 500);
+  await list;
+  expect(m.notices).toEqual(["list"]);
+  const tab = new Tab();
+  m.listen(tab);
+
+  c.at = STALE;
+  tab.return();
+  const refresh = m.refreshStale();
+  (await net.next("/m/eu-2-111")).answer("busy", 503);
+  await refresh;
+  expect(m.loaded?.book.snapshot).toBe(111);
+  expect(m.error).toEqual({ key: "eu-2-111", message: "tk.gg prices for eu-2-111: HTTP 503" });
+  expect(m.notices).toEqual(["list", "prices"]);
+});
+
+test("the clock ticks once a minute until the listener is removed", () => {
+  const c = clock(5);
+  const m = new MarketPrices(c);
+  expect(m.now).toBe(5);
+  const stop = m.listen(new Tab());
+  expect(c.ticks).toHaveLength(1);
+  c.at = MINUTE;
+  c.ticks[0]();
+  expect(m.now).toBe(MINUTE);
+  stop();
+  expect(c.stopped).toBe(1);
+});
+
 test("prices loaded early survive a failed or empty market list without another request", async () => {
   const m = new MarketPrices();
   const early = m.load("eu-2-111");

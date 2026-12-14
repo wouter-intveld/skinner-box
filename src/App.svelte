@@ -100,6 +100,7 @@
   }
   loadMarkets();
 
+  $effect(() => market.listen());
   $effect(() => {
     market.load(live.marketKey);
   });
@@ -280,7 +281,7 @@
     customInput?.select();
   }
 
-  const age = (t: number) => `${Math.max(0, Math.round((Date.now() - t) / 60000))} min ago`;
+  const age = (t: number) => `${Math.max(0, Math.round((market.now - t) / 60000))} min ago`;
 </script>
 
 <header>
@@ -394,20 +395,22 @@
 
 <!-- Banners describe prices on screen, so they only show alongside rankings or the target view. -->
 {#if world && book && loaded && !loadError}
-  {#if listError}
-    <p class="banner">
-      Could not load the auction house list: {listError}. Showing {market.label(loaded.key)} prices.
-      {@render retryList()}
-    </p>
-  {:else if market.error}
-    <p class="banner">
-      Could not load prices for {market.label(market.error.key)}: {market.error.message}.
-      {loaded.key === market.error.key ? "Showing the last prices that loaded." : `Showing ${market.label(loaded.key)} prices instead.`}
-      {@render retryPrices()}
-    </p>
-  {:else if market.pending && loaded.key !== market.pending}
-    <p class="banner info">Loading {market.label(market.pending)} prices. Showing {market.label(loaded.key)} prices until they arrive.</p>
-  {/if}
+  {#each market.notices as notice (notice)}
+    {#if notice === "list"}
+      <p class="banner">
+        Could not load the auction house list: {listError}. Showing {market.label(loaded.key)} prices.
+        {@render retryList()}
+      </p>
+    {:else if notice === "prices" && market.error}
+      <p class="banner">
+        Could not load prices for {market.label(market.error.key)}: {market.error.message}.
+        {loaded.key === market.error.key ? "Showing the last prices that loaded." : `Showing ${market.label(loaded.key)} prices instead.`}
+        {@render retryPrices()}
+      </p>
+    {:else if notice === "loading" && market.pending}
+      <p class="banner info">Loading {market.label(market.pending)} prices. Showing {market.label(loaded.key)} prices until they arrive.</p>
+    {/if}
+  {/each}
 {/if}
 
 {#if world && view}
