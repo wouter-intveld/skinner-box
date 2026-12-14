@@ -25,15 +25,17 @@ export const LIMITS = {
   actionsPerHour: { min: 5, max: 200, step: 5 },
 } satisfies Record<string, Limit>;
 
-const DEFAULT_SETTINGS: Settings = { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false, actionsPerHour: 60 };
+export const DEFAULT_SETTINGS: Settings = { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false, actionsPerHour: 60 };
 const KINDS: SourceKind[] = ["mob", "herb", "ore"];
-const SORTS: TargetSort[] = ["spawns", "rate"];
+export const SORTS: TargetSort[] = ["spawns", "rate"];
+export const DEFAULT_TARGET_SORT: TargetSort = "spawns";
+export const DEFAULT_TARGET_MOBS = false;
 
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
 const oneOf = <T>(v: unknown, options: T[], fallback: T) => (options.includes(v as T) ? (v as T) : fallback);
 const within = (v: unknown, { min, max }: Limit): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
-const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
+export const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 
 function parseTarget(v: unknown): Target | null {
   // Saved data from before mob targets stored the item id as a plain number.
@@ -42,7 +44,7 @@ function parseTarget(v: unknown): Target | null {
   return null;
 }
 
-function parseSettings(s: Fields): Settings {
+export function parseSettings(s: Fields): Settings {
   const d = DEFAULT_SETTINGS;
   const { level, skill, actionsPerHour: rate } = LIMITS;
   const minLevel = within(s.minLevel, level) ? s.minLevel : d.minLevel;
@@ -74,7 +76,7 @@ export function parsePrefs(raw: string | null): Prefs {
     settings: parseSettings(isObject(p.settings) ? p.settings : {}),
     marketKey: typeof p.marketKey === "string" && p.marketKey ? p.marketKey : DEFAULT_MARKET,
     target: parseTarget(p.target),
-    targetSort: oneOf(p.targetSort, SORTS, "spawns"),
-    targetMobs: typeof p.targetMobs === "boolean" ? p.targetMobs : false,
+    targetSort: oneOf(p.targetSort, SORTS, DEFAULT_TARGET_SORT),
+    targetMobs: typeof p.targetMobs === "boolean" ? p.targetMobs : DEFAULT_TARGET_MOBS,
   };
 }
