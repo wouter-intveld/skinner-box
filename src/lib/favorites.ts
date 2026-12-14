@@ -5,6 +5,11 @@ import type { World } from "./world";
 export const FAVORITES_KEY = "farmFavorites";
 const VERSION = 1;
 
+/** Unlike a shared link, a favorite remembers the zone on screen even when the view follows the top result. */
+export function favoriteQuery(view: FarmView, displayedZone: number | null): string {
+  return encodeFarmQuery({ ...view, zone: displayedZone });
+}
+
 export interface StoredFavorites {
   /** Canonical farm queries, newest first. */
   views: string[];
@@ -55,7 +60,7 @@ export function describeFavorite(query: string, world: World): FavoriteEntry {
   const parsed = parseFarmQuery(query);
   if (!parsed || resolveFarmView(parsed.view, world).notices.length) return { query, available: false };
   const view = parsed.view;
-  const place = view.zone === null ? "Automatic" : (world.zones.find((z) => z.id === view.zone)?.name ?? `Zone ${view.zone}`);
+  const place = view.zone === null ? "Follow top result" : (world.zones.find((z) => z.id === view.zone)?.name ?? `Zone ${view.zone}`);
   const entry = { query, available: true as const, view, place };
   switch (view.view) {
     case "ranked": {

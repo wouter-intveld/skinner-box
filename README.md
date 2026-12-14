@@ -46,7 +46,9 @@ A link does not carry your auction house, kills or nodes per hour, session lengt
 
 ### Favorites
 
-**Save farm** next to the zone or target name keeps the farm on screen in **Favorites**, next to the search. A favorite stores the same link as **Copy link**, so the automatic view and each pinned zone or option are separate favorites. Opening a favorite works like opening its link: it does not change your auction house, kills or nodes per hour, or other saved preferences. When a pinned zone no longer has anything to farm, the farm opens without the pin and the favorite keeps it. A favorite whose item or mob is not in the current game data stays in the list but cannot open; remove it with its remove button.
+**Save farm** saves the displayed zone and farm options in **Favorites**, even when the zone is the automatic top result. **Copy link** still follows the top result unless you select a zone. Older favorites labeled **Follow top result** also keep that behavior. To save a specific zone instead, select the zone and use **Save farm**.
+
+Opening a favorite does not change your auction house, kills or nodes per hour, or other saved preferences. When a pinned zone no longer has anything to farm, the farm opens without the pin and the favorite keeps it. A favorite whose item or mob is not in the current game data stays in the list but cannot open; remove it with its remove button.
 
 Favorites are stored only in this browser, under their own `farmFavorites` key in local storage, and every open tab shows the same list. Nothing is sent to a server, and clearing site data removes them. When the browser blocks storage or saving fails, changes still work in the tab and a notice says they are not saved. Limits: favorites are best-effort per browser, and when storage fails, changes made in several tabs at once can be lost.
 

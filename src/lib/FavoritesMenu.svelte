@@ -77,7 +77,13 @@
                   ongo(entry.view);
                 }}
               >
-                <span class="title"><strong>{entry.title}</strong><span class="place">{entry.place}</span></span>
+                <span class="title">
+                  {#if entry.view.view === "ranked" && entry.view.zone !== null}
+                    <strong>{entry.place}</strong><span class="place">· {entry.title}</span>
+                  {:else}
+                    <strong>{entry.title}</strong><span class="place">· {entry.place}</span>
+                  {/if}
+                </span>
                 <span class="detail">{entry.detail}</span>
               </a>
             {:else}

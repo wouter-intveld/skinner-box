@@ -1,15 +1,21 @@
 <script lang="ts">
+  import { favoriteQuery } from "./favorites";
   import { getFavorites } from "./favorites.svelte";
   import { encodeFarmQuery, type FarmView } from "./farmView";
   import { isPlainClick } from "./navigation.svelte";
 
-  let { view, ongo }: { view: FarmView; ongo: (view: FarmView) => void } = $props();
+  let { view, displayedZone, ongo }: {
+    view: FarmView;
+    displayedZone: number | null;
+    ongo: (view: FarmView) => void;
+  } = $props();
 
   const query = $derived(encodeFarmQuery(view));
   const url = $derived(`${location.origin}${location.pathname}${query}`);
   const automatic = $derived({ ...view, zone: null });
   const favorites = getFavorites();
-  const saved = $derived(favorites.has(query));
+  const favorite = $derived(favoriteQuery(view, displayedZone));
+  const saved = $derived(favorites.has(favorite));
 
   // A result belongs to the link it copied, so it disappears once the view changes.
   let copied: { query: string; ok: boolean } | undefined = $state();
@@ -44,7 +50,7 @@
       }}>Follow top result</a
     >
   {/if}
-  <button type="button" class="action" class:saved aria-pressed={saved} onclick={() => favorites.set(query, !saved)}>
+  <button type="button" class="action" class:saved aria-pressed={saved} onclick={() => favorites.set(favorite, !saved)}>
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" /></svg>
     {saved ? "Remove farm" : "Save farm"}
   </button>

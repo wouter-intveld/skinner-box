@@ -346,7 +346,7 @@
         <div class="detail-head">
           <div class="title">
             <h2>{detail.zone.name}</h2>
-            <FarmActions {view} ongo={(next) => nav.go(next)} />
+            <FarmActions {view} displayedZone={detail.zone.id} ongo={(next) => nav.go(next)} />
           </div>
           <div class="figures">
             <div class="stats">

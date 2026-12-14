@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { describeFavorite, parseFavorites, serializeFavorites, withFavorite } from "./favorites";
+import { describeFavorite, favoriteQuery, parseFavorites, serializeFavorites, withFavorite } from "./favorites";
 import type { World } from "./world";
 
 const world = {
@@ -59,12 +59,29 @@ test("a serialized list reads back unchanged", () => {
   expect(parseFavorites(serializeFavorites(views))).toEqual({ views, writable: true });
 });
 
+test("saving the top result reopens the displayed zone without pinning the original view", () => {
+  const automatic = describeFavorite("?kind=mob&min=50&max=60&elites=0", world);
+  if (!automatic.available) throw new Error("Missing ranked farm");
+  const query = favoriteQuery(automatic.view, 618);
+  expect(query).toBe("?kind=mob&min=50&max=60&elites=0&zone=618");
+  expect(automatic.view.zone).toBeNull();
+  expect(describeFavorite(query, world)).toMatchObject({
+    place: "Winterspring", title: "Mobs", detail: "Levels 50–60 · no elites", view: { zone: 618 },
+  });
+});
+
+test("target favorites keep their options and only pin a zone when one is displayed", () => {
+  const view = { view: "item", id: 2589, sort: "rate", mobs: true, zone: null } as const;
+  expect(favoriteQuery(view, 618)).toBe("?item=2589&sort=rate&mobs=1&zone=618");
+  expect(favoriteQuery(view, null)).toBe("?item=2589&sort=rate&mobs=1");
+});
+
 test("labels come from world names, the filters and the pinned zone", () => {
   expect(describeFavorite("?kind=mob&min=50&max=60&elites=0", world)).toMatchObject({
     available: true,
     title: "Mobs",
     detail: "Levels 50–60 · no elites",
-    place: "Automatic",
+    place: "Follow top result",
   });
   expect(describeFavorite("?kind=ore&skill=300&zone=618", world)).toMatchObject({ title: "Ore", detail: "Mining 300", place: "Winterspring" });
   expect(describeFavorite("?item=2589&sort=rate&mobs=1", world)).toMatchObject({

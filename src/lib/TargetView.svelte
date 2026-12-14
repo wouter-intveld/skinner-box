@@ -155,7 +155,7 @@
           <label class="mobs"><input type="checkbox" checked={includeMobs} onchange={(e) => onmobs(e.currentTarget.checked)} /> Include mobs</label>
         {/if}
       {/if}
-      <FarmActions {view} {ongo} />
+      <FarmActions {view} displayedZone={detail?.zone.id ?? null} {ongo} />
     </div>
   </div>
 
