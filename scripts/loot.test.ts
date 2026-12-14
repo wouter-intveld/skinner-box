@@ -29,6 +29,33 @@ test("zero-chance group rows share what explicit rows leave", () => {
   expect(loot.get(12)).toBeCloseTo(0.3);
 });
 
+for (const [chances, probabilities] of [
+  [[15, 100, 0], [0.075, 0.925]],
+  [[100, 100, 100], [1 / 3, 1 / 3, 1 / 3]],
+  [[60, 60, 30], [0.4, 0.4, 0.2]],
+  [[15, 85, 0], [0.15, 0.85]],
+  [[120], [1]],
+  [[100, -100], [0.5]],
+] as const) {
+  test(`one shuffled group roll for chances ${chances.join(", ")} (no quest payouts)`, () => {
+    const table = indexLoot(chances.map((chance, item) => row({ entry: 1, item, group: 1, chance })));
+    const loot = expectedLoot(table, new Map(), 1);
+    expect(loot.size).toBe(probabilities.length);
+    probabilities.forEach((p, item) => expect(loot.get(item)).toBeCloseTo(p, 12));
+  });
+}
+
+test("roundoff at 100% does not trigger the overfull group limit", () => {
+  const chances = [...Array<number>(25).fill(3.2), 20];
+  const table = indexLoot(chances.map((chance, item) => row({ entry: 1, item, group: 1, chance })));
+  expect(expectedLoot(table, new Map(), 1).get(25)).toBe(0.2);
+});
+
+test("overfull groups with more than 20 explicit rows reject unbounded enumeration", () => {
+  const table = indexLoot(Array.from({ length: 21 }, (_, item) => row({ entry: 1, item, group: 1 })));
+  expect(() => expectedLoot(table, new Map(), 1)).toThrow(RangeError);
+});
+
 test("references expand with their chance and roll count", () => {
   const table = indexLoot([row({ entry: 1, item: 0, chance: 10, minOrRef: -500, max: 2 })]);
   const refs = indexLoot([row({ entry: 500, item: 20, group: 1, chance: 0 }), row({ entry: 500, item: 21, group: 1, chance: 0 })]);

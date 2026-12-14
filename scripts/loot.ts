@@ -2,11 +2,11 @@
 //
 // cmangos semantics:
 // - groupid 0: every row rolls independently at ChanceOrQuestChance %.
-// - groupid > 0: exactly one row of the group drops at most. Rows with an
-//   explicit chance use it; rows with chance 0 share what is left of 100 %.
+// - groupid > 0: one cumulative roll over shuffled explicit chances.
+//   Rows with chance 0 share what is left of 100 %.
 // - mincountOrRef < 0: the row references reference_loot_template entry
 //   -mincountOrRef, rolled maxcount times.
-// - ChanceOrQuestChance < 0: quest-only drop, skipped. Rows with a
+// - ChanceOrQuestChance < 0: quest-only drop, never paid out. Rows with a
 //   condition_id are skipped too (seasonal, quest-gated, ...).
 
 export interface LootRow {
@@ -59,6 +59,23 @@ export function openContainers(
   return out;
 }
 
+// Average the part of the roll left for this row over all sets of predecessors.
+function shuffledChance(chances: readonly number[], index: number): number {
+  const n = chances.length;
+  // Each particular set of k predecessors occurs in k! (n-1-k)! of n! orders.
+  const weight = [1 / n];
+  for (let k = 1; k < n; k++) weight.push(weight[k - 1] * k / (n - k));
+
+  function sum(start: number, k: number, remaining: number): number {
+    let result = weight[k] * Math.min(chances[index], remaining);
+    for (let i = start; i < n; i++) {
+      if (i !== index && chances[i] < remaining) result += sum(i + 1, k + 1, remaining - chances[i]);
+    }
+    return result;
+  }
+  return sum(0, 0, 100);
+}
+
 export function expectedLoot(
   table: LootTable,
   refs: LootTable,
@@ -68,7 +85,7 @@ export function expectedLoot(
 ): Map<number, number> {
   const out = new Map<number, number>();
   if (depth > MAX_NESTING) return out;
-  const rows = (table.get(entry) ?? []).filter((r) => r.chance >= 0 && r.condition === 0);
+  const rows = (table.get(entry) ?? []).filter((r) => r.condition === 0 && (r.chance >= 0 || r.minOrRef > 0));
 
   const add = (row: LootRow, probability: number) => {
     if (probability <= 0) return;
@@ -94,7 +111,20 @@ export function expectedLoot(
     }
   }
   for (const group of groups.values()) {
-    const explicit = group.filter((r) => r.chance > 0);
+    // Quest items compete in LootGroup::Roll but have no farm value.
+    const candidates = group.filter((r) => r.chance !== 0);
+    const chances = candidates.map((r) => Math.abs(r.chance));
+    const total = chances.reduce((s, chance) => s + chance, 0);
+    // Decimal groups in classic-db can sum to 100.00000000000004.
+    if (total > 100 + 100 * Number.EPSILON * chances.length) {
+      if (chances.length > 20) throw new RangeError(`Loot entry ${entry}, group ${group[0].group}: over 20 explicit rows`);
+      candidates.forEach((r, i) => {
+        if (r.chance > 0) add(r, shuffledChance(chances, i) / 100);
+      });
+      continue;
+    }
+    // Keep the existing remainder calculation for ordinary groups.
+    const explicit = candidates.filter((r) => r.chance > 0);
     const equal = group.filter((r) => r.chance === 0);
     const rest = Math.max(0, 100 - explicit.reduce((s, r) => s + r.chance, 0));
     for (const r of explicit) add(r, r.chance / 100);
