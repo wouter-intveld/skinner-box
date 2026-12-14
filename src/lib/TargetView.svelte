@@ -16,7 +16,7 @@
   import type { PriceBook } from "./prices";
   import { itemYields, sourceLoot, sourceValuer, type Rates } from "./scoring";
   import { forSession, formatCount } from "./session";
-  import { includesMobs, itemSources, mobZones, targetZones, type Target, type TargetSort } from "./target";
+  import { fishingNeeded, includesMobs, itemSources, mobZones, targetZones, type Target, type TargetSort } from "./target";
   import { UNKNOWN_ICON, sourceUrl } from "./urls";
   import { QUALITY_COLORS, sourceKey, type Mob, type World } from "./world";
 
@@ -27,6 +27,7 @@
     view,
     back,
     rates,
+    fishing,
     sessionMinutes,
     targetHref,
     ongo,
@@ -43,6 +44,8 @@
     /** The ranked view Back to zones opens. */
     back: RankedView;
     rates: Rates;
+    /** Fishing skill for the catch chance of open water and the pools a zone allows. */
+    fishing: number;
     /** Session length for the expected quantity; display only. */
     sessionMinutes: number;
     targetHref: (target: Target) => string;
@@ -96,15 +99,14 @@
   const fromNodes = $derived(found.some((s) => s.source.kind !== "mob"));
   const zones = $derived(
     target.kind === "item"
-      ? targetZones(world, found, sort, includesMobs(found, includeMobs), rates)
+      ? targetZones(world, found, sort, includesMobs(found, includeMobs), rates, fishing)
       : mobZones(world, target.id, rates),
   );
   $effect(() => onzones(zones.map((z) => z.zone.id)));
   const detail = $derived(zones.find((z) => z.zone.id === view.zone) ?? zones[0]);
   const value = $derived(sourceValuer(world, book.prices));
   const shares = $derived(
-    // Without a fishing skill to go by, open water is valued per catch.
-    (detail?.sources ?? []).map(({ source, spawns }) => ({ source, spawns, catches: 1, perAction: value(source) })),
+    (detail?.sources ?? []).map(({ source, spawns, catches }) => ({ source, spawns, catches, perAction: catches * value(source) })),
   );
   const mobDrops = $derived(
     mob ? itemYields(new Map(sourceLoot(mob, world)), world, book.prices, rates.mob).slice(0, SHOWN_DROPS) : [],
@@ -160,10 +162,13 @@
   </div>
 
   {#if !detail}
+    {@const needed = target.kind === "item" ? fishingNeeded(world, found, fishing) : undefined}
     <p class="empty">
       {target.kind === "mob"
         ? "No open-world spawns are known for this mob."
-        : "Nothing in the open world drops or yields this item."}
+        : needed !== undefined
+          ? `Fishing skill ${fishing} reaches no source of this item. The lowest skill that does is ${needed}.`
+          : "Nothing in the open world drops or yields this item."}
     </p>
   {:else}
     <Workspace>

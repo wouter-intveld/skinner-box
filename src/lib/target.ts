@@ -1,10 +1,12 @@
-import type { Rates } from "./scoring";
+import { catchChance, type Rates } from "./scoring";
 import type { Source, World, Zone } from "./world";
 
 export interface TargetSource {
   source: Source;
   spawns: number;
-  /** Expected number of the target item per kill, gather, catch or pool. */
+  /** Share of casts that catch something at the fishing skill; 1 for anything but open water. */
+  catches: number;
+  /** Expected number of the target item per kill, gather, cast or pool. */
   perAction: number;
 }
 
@@ -30,13 +32,14 @@ export function mobZones(world: World, mobId: number, rates: Rates): TargetZone[
     .flatMap(([id, spawns]) => {
       const zone = zoneById.get(id);
       return zone
-        ? [{ zone, spawns, actionsPerHour: rates.mob, perHour: rates.mob, sources: [{ source: mob, spawns, perAction: 1 }] }]
+        ? [{ zone, spawns, actionsPerHour: rates.mob, perHour: rates.mob, sources: [{ source: mob, spawns, catches: 1, perAction: 1 }] }]
         : [];
     })
     .sort((a, b) => b.spawns - a.spawns);
 }
 
-export type ItemSource = Omit<TargetSource, "spawns">;
+/** A source with the expected count per kill, gather, catch or pool, before the fishing skill applies. */
+export type ItemSource = Omit<TargetSource, "spawns" | "catches">;
 
 function expectedCount(source: Source, item: number, tables: Map<number, number>): number {
   let n = source.loot.find(([id]) => id === item)?.[1] ?? 0;
@@ -62,14 +65,42 @@ export function itemSources(world: World, item: number): ItemSource[] {
   return found;
 }
 
-export function targetZones(world: World, found: ItemSource[], sort: TargetSort, includeMobs: boolean, rates: Rates): TargetZone[] {
+/**
+ * The lowest fishing skill at which a fishing area or pool in `found` yields the item, when `fishing` reaches none of
+ * them. Undefined when the skill already reaches one, or when no source depends on fishing skill.
+ */
+export function fishingNeeded(world: World, found: ItemSource[], fishing: number): number | undefined {
+  const fishingOf = new Map(world.zones.map((z) => [z.id, z.fishing ?? 0]));
+  const needs = found.flatMap(({ source }) => {
+    if (source.kind === "fish") return [source.skill];
+    if (source.kind === "pool") return source.zones.map(([zone]) => fishingOf.get(zone)).filter((n) => n !== undefined);
+    return [];
+  });
+  const lowest = Math.min(...needs);
+  return needs.length > 0 && lowest > fishing ? lowest : undefined;
+}
+
+/** Open water counts per cast at the fishing skill's catch chance; pools need the fishing skill of their zone, as in `zoneYields`. */
+export function targetZones(
+  world: World,
+  found: ItemSource[],
+  sort: TargetSort,
+  includeMobs: boolean,
+  rates: Rates,
+  fishing: number,
+): TargetZone[] {
+  const fishingOf = new Map(world.zones.map((z) => [z.id, z.fishing ?? 0]));
   const byZone = new Map<number, TargetSource[]>();
-  for (const { source, perAction } of found) {
+  for (const { source, perAction: perCatch } of found) {
     if (source.kind === "mob" && !includeMobs) continue;
+    const catches = source.kind === "fish" ? catchChance(fishing, source.skill) : 1;
+    const perAction = catches * perCatch;
+    if (perAction === 0) continue;
     for (const [zone, spawns] of source.zones) {
+      if (source.kind === "pool" && (fishingOf.get(zone) ?? 0) > fishing) continue;
       const list = byZone.get(zone);
-      if (list) list.push({ source, spawns, perAction });
-      else byZone.set(zone, [{ source, spawns, perAction }]);
+      if (list) list.push({ source, spawns, catches, perAction });
+      else byZone.set(zone, [{ source, spawns, catches, perAction }]);
     }
   }
 

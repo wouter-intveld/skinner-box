@@ -476,6 +476,7 @@
       {view}
       back={nav.back}
       rates={live.rates}
+      fishing={nav.back.filter.skill}
       sessionMinutes={minutes}
       {targetHref}
       ongo={(next) => nav.go(next)}

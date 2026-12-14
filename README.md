@@ -102,6 +102,7 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 - You fish from one spot, so the app chooses the area with the highest hourly income after the sales cap. It uses your casts per hour, catch chance and current prices. The other areas of the zone are listed as alternatives.
 - **Pools** (`kind=pool`) are scored per pool, like nodes. A pool's loot is its average number of catches (for example 3 for Floating Wreckage, 4 for fish schools) times one roll of its loot. A pool needs the fishing skill of the zone it spawns in. Several pool types share the same spots in a zone, so the spawn-weighted average already counts how often a spot is Floating Wreckage rather than a fish school.
 - Catch chance does not shrink a pool's loot, since only a catch uses up the pool; it only costs time, which the pools-per-hour rate covers.
+- A target farm uses the same rules with the skill of the ranking that **Back to zones** opens: open water counts per cast at that skill's catch chance, and pools count only in zones whose fishing skill it reaches. Open water below the area's skill is left out.
 - Seasonal catches (Summer Bass, Winter Squid) are left out, like every other loot row with a condition.
 - Open water has no spawn points. On the Fishing map, a subzone is outlined where the game's world map outlines it, and the zone's pools you can fish are pinned, since their spots mark fishable water. A whole zone, and coasts and seas the world map does not outline, get no outline.
 

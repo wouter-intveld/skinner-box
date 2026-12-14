@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Rates } from "./scoring";
-import { itemSources, mobZones, targetZones } from "./target";
+import { fishingNeeded, itemSources, mobZones, targetZones } from "./target";
 import type { Item, Source, World } from "./world";
 
 const ITEM = 100;
@@ -35,9 +35,10 @@ const world: World = {
 };
 
 const ONE_PER_HOUR: Rates = { mob: 1, herb: 1, ore: 1, fish: 1, pool: 1 };
+const FISHING = 300;
 
 test("ranks zones by spawns that can yield the item, ignoring sources that cannot", () => {
-  const [crowded, lucky, empty] = targetZones(world, itemSources(world, ITEM), "spawns", true, ONE_PER_HOUR);
+  const [crowded, lucky, empty] = targetZones(world, itemSources(world, ITEM), "spawns", true, ONE_PER_HOUR, FISHING);
   expect(crowded.zone.name).toBe("Crowded");
   expect(crowded.spawns).toBe(40);
   expect(crowded.sources.map((s) => s.source.id)).toEqual([1]);
@@ -55,21 +56,69 @@ test("ranks a mob's zones by its spawns there", () => {
 });
 
 test("leaves out mobs unless asked to include them", () => {
-  expect(targetZones(world, itemSources(world, ITEM), "spawns", false, ONE_PER_HOUR).map((z) => z.zone.name)).toEqual(["Empty"]);
+  expect(targetZones(world, itemSources(world, ITEM), "spawns", false, ONE_PER_HOUR, FISHING).map((z) => z.zone.name)).toEqual(["Empty"]);
 });
 
 test("can rank by expected items per kill instead, counting shared loot tables", () => {
-  expect(targetZones(world, itemSources(world, ITEM), "rate", true, ONE_PER_HOUR).map((z) => z.zone.name)).toEqual(["Empty", "Lucky", "Crowded"]);
+  expect(targetZones(world, itemSources(world, ITEM), "rate", true, ONE_PER_HOUR, FISHING).map((z) => z.zone.name)).toEqual(["Empty", "Lucky", "Crowded"]);
 });
 
 test("most per hour counts each source at the rate of its kind", () => {
   // Per hour at 60 kills and 6 herb nodes: Lucky 0.5 * 60 = 30, Empty 1 * 6 = 6, Crowded 0.01 * 60 = 0.6.
   const rates: Rates = { ...ONE_PER_HOUR, mob: 60, herb: 6 };
-  const zones = targetZones(world, itemSources(world, ITEM), "rate", true, rates);
+  const zones = targetZones(world, itemSources(world, ITEM), "rate", true, rates, FISHING);
   expect(zones.map((z) => [z.zone.name, z.perHour])).toEqual([
     ["Lucky", expect.closeTo(30, 6)],
     ["Empty", expect.closeTo(6, 6)],
     ["Crowded", expect.closeTo(0.6, 6)],
   ]);
   expect(zones[1].actionsPerHour).toBe(6);
+});
+
+// A Lightning Eel-style item: open water that needs 330 in Steppes, a pool in Steppes (fishing 330), and the same pool
+// in Shallows, which needs 300.
+const EEL = 300;
+const waters: World = {
+  source: "test",
+  zones: [
+    { id: 1, name: "Steppes", fishing: 330 },
+    { id: 2, name: "Shallows", fishing: 300 },
+  ],
+  items: { [EEL]: {} as Item },
+  lootTables: {},
+  sources: [
+    { kind: "fish", id: 10, name: "Steppes water", skill: 330, coin: 0, zones: [[1, 1]], loot: [[EEL, 0.5]], refs: [] },
+    { kind: "pool", id: 20, name: "Eel school", catches: 4, coin: 0, zones: [[1, 3], [2, 2]], loot: [[EEL, 4]], refs: [] },
+  ],
+};
+
+const eelZones = (skill: number) => targetZones(waters, itemSources(waters, EEL), "rate", false, ONE_PER_HOUR, skill);
+const sourcesIn = (zones: ReturnType<typeof eelZones>) => zones.map((z) => [z.zone.name, z.sources.map((s) => s.source.name)]);
+
+test("open water below its skill and pools in zones above the fishing skill yield nothing", () => {
+  expect(sourcesIn(eelZones(300))).toEqual([["Shallows", ["Eel school"]]]);
+});
+
+test("names the lowest fishing skill that reaches a source when the skill reaches none", () => {
+  const found = itemSources(waters, EEL);
+  // The Shallows pool needs 300, the Steppes water and pool 330.
+  expect(fishingNeeded(waters, found, 299)).toBe(300);
+  expect(fishingNeeded(waters, found, 300)).toBeUndefined();
+  const open = found.filter((s) => s.source.kind === "fish");
+  expect(fishingNeeded(waters, open, 300)).toBe(330);
+  // Sources a fishing skill cannot change, or none at all, need no skill.
+  expect(fishingNeeded(world, itemSources(world, ITEM), 0)).toBeUndefined();
+  expect(fishingNeeded(waters, [], 0)).toBeUndefined();
+});
+
+test("open water counts per cast at the catch chance of the fishing skill", () => {
+  // At 375 the area catches on (375 - 330 + 5) % = 50% of casts, so 0.5 eels per catch is 0.25 per cast.
+  const steppes = eelZones(375).find((z) => z.zone.name === "Steppes")!;
+  const water = steppes.sources.find((s) => s.source.kind === "fish")!;
+  expect(water.catches).toBeCloseTo(0.5);
+  expect(water.perAction).toBeCloseTo(0.25);
+  expect(sourcesIn(eelZones(375))).toEqual([
+    ["Shallows", ["Eel school"]],
+    ["Steppes", ["Eel school", "Steppes water"]],
+  ]);
 });
