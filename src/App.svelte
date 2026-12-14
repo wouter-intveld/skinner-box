@@ -96,7 +96,7 @@
 
 <header>
   <div class="brand">
-    <span class="logo">◆</span>
+    <img class="logo" src="/favicon.svg" alt="" width="40" height="40" />
     <div>
       <h1>Skinner Box</h1>
       <p>Where to farm in WoW Forever, priced by the live auction house</p>
@@ -255,9 +255,7 @@
     align-items: center;
   }
   .logo {
-    font-size: 1.9rem;
-    color: var(--gold);
-    text-shadow: 0 0 18px rgb(232 185 35 / 0.6);
+    flex-shrink: 0;
   }
   h1 {
     font-family: var(--display);
