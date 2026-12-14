@@ -1,0 +1,24 @@
+import { expect, test } from "bun:test";
+import { rows } from "./sql";
+
+const create = "CREATE TABLE `t` (\n  `id` int(11) NOT NULL,\n  `name` text,\n  `n` int(11)\n) ENGINE=MyISAM;\n";
+const dump = (values: string) => create + "INSERT INTO `t` VALUES " + values;
+
+test("parses strings with escaped quotes, NULL and several rows", () => {
+  expect(rows(dump("(1,'it\\'s',NULL),(2,'b',7);"), "t")).toEqual([
+    { id: 1, name: "it's", n: 0 },
+    { id: 2, name: "b", n: 7 },
+  ]);
+});
+
+test("throws when the input ends inside a quoted value", () => {
+  expect(() => rows(dump("(1,'unterminated"), "t")).toThrow(/table t.*offset \d+/);
+});
+
+test("throws when the input ends inside an unquoted value", () => {
+  expect(() => rows(dump("(1,'a',12"), "t")).toThrow(/table t.*offset \d+/);
+});
+
+test("throws when a row has fewer values than the table has columns", () => {
+  expect(() => rows(dump("(1,'a');"), "t")).toThrow(/table t.*offset \d+/);
+});

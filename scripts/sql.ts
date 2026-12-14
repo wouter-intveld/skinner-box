@@ -11,6 +11,8 @@ export function rows(sql: string, table: string): Row[] {
   const cols = columns(sql, table);
   const marker = "INSERT INTO `" + table + "` VALUES ";
   const out: Row[] = [];
+  const truncated = (what: string, offset: number) =>
+    new Error(`table ${table}: input ends inside ${what} at offset ${offset}`);
   let at = sql.indexOf(marker);
   while (at >= 0) {
     let i = at + marker.length;
@@ -24,21 +26,30 @@ export function rows(sql: string, table: string): Row[] {
           i++;
           while (sql[i] !== "'") {
             if (sql[i] === "\\") i++;
+            if (i >= sql.length) throw truncated("a quoted value", i);
             s += sql[i++];
           }
           i++;
           value = s;
         } else {
           let j = i;
-          while (sql[j] !== "," && sql[j] !== ")") j++;
+          while (sql[j] !== "," && sql[j] !== ")") {
+            if (j >= sql.length) throw truncated("an unquoted value", j);
+            j++;
+          }
           const raw = sql.slice(i, j);
           value = raw === "NULL" ? 0 : Number(raw);
           i = j;
         }
         values.push(value);
         if (sql[i] === ")") break;
+        if (i >= sql.length) throw truncated("a row", i);
         i++;
       }
+      if (values.length !== cols.length)
+        throw new Error(
+          `table ${table}: row ending at offset ${i} has ${values.length} values, expected ${cols.length}`,
+        );
       i++;
       const row: Row = {};
       cols.forEach((c, k) => (row[c] = values[k]));
