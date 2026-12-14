@@ -3,7 +3,12 @@ import type { World } from "./world";
 
 /** The localStorage key of saved farms, kept apart from the `settings` preferences. */
 export const FAVORITES_KEY = "farmFavorites";
-const VERSION = 1;
+/**
+ * Version 2 lists may hold frequent rankings (`rank=frequent`), which a version 1 app cannot show. Version 1 lists
+ * read as they are and are only rewritten as version 2 by an explicit save or removal.
+ */
+const VERSION = 2;
+const READABLE = new Set<unknown>([1, VERSION]);
 
 /** Unlike a shared link, a favorite remembers the zone on screen even when the view follows the top result. */
 export function favoriteQuery(view: FarmView, displayedZone: number | null): string {
@@ -36,7 +41,7 @@ export function parseFavorites(raw: string | null): StoredFavorites {
   if (typeof data !== "object" || data === null || !("version" in data)) return empty;
   const { version } = data;
   if (typeof version === "number" && Number.isInteger(version) && version > VERSION) return { views: [], writable: false };
-  if (version !== VERSION || !("views" in data) || !Array.isArray(data.views)) return empty;
+  if (!READABLE.has(version) || !("views" in data) || !Array.isArray(data.views)) return empty;
   return { views: [...new Set(data.views.filter(isCanonical))], writable: true };
 }
 
@@ -65,8 +70,9 @@ export function describeFavorite(query: string, world: World): FavoriteEntry {
   switch (view.view) {
     case "ranked": {
       const f = view.filter;
-      if (f.kind === "mob") return { ...entry, title: "Mobs", detail: `Levels ${f.minLevel}–${f.maxLevel} · ${f.elites ? "with" : "no"} elites` };
-      return { ...entry, title: f.kind === "herb" ? "Herbs" : "Ore", detail: `${f.kind === "herb" ? "Herbalism" : "Mining"} ${f.skill}` };
+      const rank = view.rank ? " · Frequent items + coin" : "";
+      if (f.kind === "mob") return { ...entry, title: "Mobs", detail: `Levels ${f.minLevel}–${f.maxLevel} · ${f.elites ? "with" : "no"} elites${rank}` };
+      return { ...entry, title: f.kind === "herb" ? "Herbs" : "Ore", detail: `${f.kind === "herb" ? "Herbalism" : "Mining"} ${f.skill}${rank}` };
     }
     case "item":
       return {

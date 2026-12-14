@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { encodeFarmQuery, type FarmView, type RankedView } from "./farmView";
+import { encodeFarmQuery, parseFarmQuery, withRank, type FarmView, type RankedView } from "./farmView";
 import { Navigation, browserHistory, editFilter, fitsSaved, targetView, withKind, type HistoryPort } from "./navigation.svelte";
 import { parsePrefs, type Prefs } from "./prefs";
 import { mob } from "./testFixtures";
@@ -57,6 +57,7 @@ const saved = (fields: object = {}): (() => Prefs) => {
   return () => prefs;
 };
 const query = (view: FarmView | undefined) => view && encodeFarmQuery(view);
+const view = (search: string) => parseFarmQuery(search)!.view as RankedView;
 
 test("startup canonicalizes the opening entry in place and pushes nothing", () => {
   const h = fakeHistory(["?item=2589"]);
@@ -227,6 +228,71 @@ test("the browser port keeps the path, and the fragment when replacing", () => {
     ["replace", null, "", `/farm/${MOB}#top`],
     ["push", { ranked: RANKED }, "", `/farm/${ITEM}`],
   ]);
+});
+
+const FREQUENT = `${RANKED}&rank=frequent`;
+
+test("a rank toggle replaces the entry, keeps the pin and adds no history", () => {
+  const h = fakeHistory([`${RANKED}&zone=618`]);
+  const nav = new Navigation(h.port, saved());
+  nav.setWorld(world);
+  nav.edit(withRank(nav.view as RankedView, "frequent"));
+  expect(query(nav.view)).toBe(`${FREQUENT}&zone=618`);
+  nav.edit(withRank(nav.view as RankedView, "expected"));
+  expect(query(nav.view)).toBe(`${RANKED}&zone=618`);
+  expect(h.entries).toHaveLength(1);
+  expect(h.log).toEqual([`replace ${FREQUENT}&zone=618`, `replace ${RANKED}&zone=618`]);
+});
+
+test("the rank survives pins, filter edits, following the top result and kind switches", () => {
+  const prefs = saved({ settings: { skill: 150 } });
+  const h = fakeHistory([FREQUENT]);
+  const nav = new Navigation(h.port, prefs);
+  nav.setWorld(world);
+  const ranked = nav.view as RankedView;
+  nav.go({ ...ranked, zone: 618 });
+  expect(query(nav.view)).toBe(`${FREQUENT}&zone=618`);
+  const pinned = nav.view as RankedView;
+  nav.edit({ ...pinned, filter: editFilter(pinned.filter, { minLevel: 52 })! });
+  expect(query(nav.view)).toBe("?kind=mob&min=52&max=60&elites=0&rank=frequent&zone=618");
+  nav.go({ ...(nav.view as RankedView), zone: null });
+  expect(query(nav.view)).toBe("?kind=mob&min=52&max=60&elites=0&rank=frequent");
+  const herb = withKind(nav.view as RankedView, "herb", prefs());
+  expect(encodeFarmQuery(herb)).toBe("?kind=herb&skill=150&rank=frequent");
+  expect(encodeFarmQuery(withKind(herb, "mob", prefs()))).toBe("?kind=mob&min=50&max=60&elites=0&rank=frequent");
+  expect("rank" in withKind(view(RANKED), "herb", prefs())).toBe(false);
+});
+
+test("a target opened from a frequent ranking returns to it, through history too", () => {
+  const h = fakeHistory([FREQUENT]);
+  const nav = new Navigation(h.port, saved());
+  nav.listen();
+  nav.setWorld(world);
+  nav.go({ ...(nav.view as RankedView), zone: 618 });
+  nav.go({ view: "item", id: 2589, sort: "spawns", mobs: false, zone: null });
+  expect(query(nav.view)).toBe(ITEM);
+  expect(query(nav.back)).toBe(`${FREQUENT}&zone=618`);
+
+  h.back();
+  expect(query(nav.view)).toBe(`${FREQUENT}&zone=618`);
+  h.back();
+  expect(query(nav.view)).toBe(FREQUENT);
+  h.forward();
+  h.forward();
+  expect(query(nav.view)).toBe(ITEM);
+  expect(query(nav.back)).toBe(`${FREQUENT}&zone=618`);
+  nav.go(nav.back);
+  expect(query(nav.view)).toBe(`${FREQUENT}&zone=618`);
+  expect(h.entries.map((e) => e.search)).toEqual([FREQUENT, `${FREQUENT}&zone=618`, ITEM, `${FREQUENT}&zone=618`]);
+});
+
+test("an invalid rank opens the expected ranking with the filter notice", () => {
+  const h = fakeHistory([`${RANKED}&rank=bad&zone=618`]);
+  const nav = new Navigation(h.port, saved());
+  expect(nav.notices).toEqual(["invalid-filter"]);
+  nav.setWorld(world);
+  expect(query(nav.view)).toBe(`${RANKED}&zone=618`);
+  expect(h.log).toEqual([`replace ${RANKED}&zone=618`]);
 });
 
 test("filter edits apply only when valid, and a kind switch keeps what the new kind can use", () => {

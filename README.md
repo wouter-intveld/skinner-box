@@ -37,8 +37,11 @@ The address bar always describes the farm on screen, so a link, a refresh, a new
 | --- | --- |
 | `?kind=mob&min=50&max=60&elites=0` | Ranked mob zones for levels 50 to 60, without elites |
 | `?kind=herb&skill=300`, `?kind=ore&skill=300` | Ranked herb or ore zones for that skill |
+| `?kind=herb&skill=300&rank=frequent` | Ranked herb zones, ordered by frequent items + coin instead of expected income |
 | `?item=2589&sort=spawns&mobs=0` | Where to farm an item, by most spawns (`sort=rate` for most per hour), with mobs left out (`mobs=1` to include them) |
 | `?mob=7443` | Where to farm one mob |
+
+**Rank by** above the zones orders a ranking by expected income (the default, never written in a link) or by frequent items + coin (`rank=frequent`, see [Income breakdown](#income-breakdown)). The ranking stays when you change filters, pin a zone, switch between mobs, herbs and ore, follow the top result, or open a target and go back to the zones. It is part of the link and of a favorite, but not of your saved preferences. `rank=expected` is accepted and dropped from the link, since expected is the default. A link with any other `rank` value shows the expected ranking with a notice. Item and mob links ignore `rank`.
 
 Add `&zone=618` to any link to pin that zone. Without `zone`, the view follows the best result as prices change; **Follow top result** removes a pin. When a link names an item or mob Skinner Box does not know, it shows the default rankings with a notice. When only the zone is unknown or has nothing to farm for that view, the farm stays on screen without the pin, and a notice says the best zone is shown instead.
 
@@ -48,11 +51,23 @@ A link does not carry your auction house, kills or nodes per hour, session lengt
 
 **Save farm** saves the displayed zone and farm options in **Favorites**, even when the zone is the automatic top result. **Copy link** still follows the top result unless you select a zone. Older favorites labeled **Follow top result** also keep that behavior. To save a specific zone instead, select the zone and use **Save farm**.
 
+A favorite keeps its ranking: a farm saved while ranked by frequent items + coin reopens that way, and the list labels it **Frequent items + coin**. The same zone and filters ranked by expected income are a separate favorite.
+
 Opening a favorite does not change your auction house, kills or nodes per hour, or other saved preferences. When a pinned zone no longer has anything to farm, the farm opens without the pin and the favorite keeps it. A favorite whose item or mob is not in the current game data stays in the list but cannot open; remove it with its remove button.
 
 Favorites are stored only in this browser, under their own `farmFavorites` key in local storage, and every open tab shows the same list. Nothing is sent to a server, and clearing site data removes them. When the browser blocks storage or saving fails, changes still work in the tab and a notice says they are not saved. Limits: favorites are best-effort per browser, and when storage fails, changes made in several tabs at once can be lost.
 
+Favorites saved before rankings could be chosen (storage version 1) still open as they are. The list is stored again, as version 2, only when you save or remove a favorite and that changes the list; opening favorites never rewrites it. A tab that still runs the older app cannot read version 2: it keeps showing the list it loaded and says its changes are not saved. Reload that tab to save favorites from it again.
+
 A link only works for people who can reach your instance. Over plain HTTP on an address other than `localhost`, browsers do not offer the clipboard, so **Copy link** shows the link to select instead.
+
+### Comparing zones
+
+The **Compare** box beside each ranked zone adds that zone to a side-by-side table of up to three zones, in the order you tick them. The table shows expected and frequent income for the session and per hour, the coin, vendor, net auction and infrequent parts per hour, and the spawns, with the same labels and rounding as the selected zone's breakdown. **Clear comparison** removes every zone, and each column's **Remove** button removes one zone.
+
+The compared zones stay while you change the auction house, the kills or nodes per hour, the ranking or the session length. Their amounts always come from the prices on screen, also while other prices load or after they fail. A filter edit, a favorite or Back and Forward within the same activity keep the zones the new results still offer and remove the others, with a notice. A zone is never removed while prices load or tk.gg lists no houses: a picked zone that leaves the results then stays picked, and the count says so, until the prices settle and show whether it is still offered. Switching between mobs, herbs and ore, or opening an item or mob, ends the comparison, and coming back does not restore it.
+
+The comparison exists only in the open tab. It is not part of a link, a favorite, the browser history or your saved preferences, so a refresh or a new tab starts without one. Ticking and removing zones loads no prices or price history.
 
 ## Data sources
 
@@ -91,7 +106,9 @@ A session length projects these hourly totals (see below) and never reclassifies
 
 **Session** next to the farming rate sets how long you plan to farm: 15, 30 or 60 minutes, or a custom whole number from 1 to 1440. The length is saved with your other preferences and is never part of a link or a favorite.
 
-The estimates are display only. **Expected in N min** next to the selected zone's hourly figures, the second line in each loot table, and the expected quantity or planned kills in a target farm all scale the unrounded hourly values by minutes / 60. Rankings, hourly figures and the scoring rules above do not change with the session length, and changing it loads no prices or price history.
+The estimates are display only. **Expected in N min** next to the selected zone's hourly figures, the **In N min** column of the income breakdown, the earnings in each ranked zone, the second line in each loot table, and the expected quantity or planned kills in a target farm all scale the unrounded hourly values by minutes / 60. Rankings, hourly figures and the scoring rules above do not change with the session length, and changing it loads no prices or price history.
+
+The ranked zones show the earnings of the chosen ranking: expected income, or frequent items + coin. The income breakdown of the selected zone shows both, per hour and for the session. Each amount there is rounded on its own, so its parts may not add up exactly, and amounts of 100 gold or more show no copper. The kills or nodes per hour change which items count as frequent, because an item's hourly quantity grows with the pace; the session length never does. Switching the ranking reorders the zones already priced and loads no prices or price history.
 
 The AH sales cap scales the same way: a 30-minute session counts on selling half of the hourly share of the 24h volume, with the rest at the vendor price. Expected counts are averages over many kills or gathers, not guaranteed drops.
 

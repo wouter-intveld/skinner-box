@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { FAVORITES_KEY } from "./favorites";
 import { FavoriteList, browserFavorites } from "./favorites.svelte";
 
-const stored = (views: string[], version = 1) => JSON.stringify({ version, views });
+const stored = (views: string[], version = 2) => JSON.stringify({ version, views });
+const legacy = (views: string[]) => stored(views, 1);
 
 /** A window with one tab's localStorage; another tab is simulated by writing the map and dispatching a storage event. */
 function tab(seed?: string) {
@@ -211,7 +212,7 @@ test("a newer version arriving from another tab keeps this tab's loaded list usa
   const t = tab(stored([HERB, "?mob=7443"]));
   const list = new FavoriteList(browserFavorites(t.win));
   list.listen();
-  const newer = ' {"version":2,"views":[{"q":"future-format"}],"extra":true} ';
+  const newer = ' {"version":3,"views":[{"q":"future-format"}],"extra":true} ';
   t.store.set(FAVORITES_KEY, newer);
   t.changed(FAVORITES_KEY);
   expect(list.views).toEqual([HERB, "?mob=7443"]);
@@ -227,7 +228,7 @@ test("a newer version arriving from another tab keeps this tab's loaded list usa
 });
 
 test("a list from a newer version is never overwritten, while this tab still keeps its changes", () => {
-  const newer = JSON.stringify({ version: 2, views: [{ query: "?mob=7443", note: "future" }] });
+  const newer = JSON.stringify({ version: 3, views: [{ query: "?mob=7443", note: "future" }] });
   const t = tab(newer);
   const list = new FavoriteList(browserFavorites(t.win));
   expect(list.views).toEqual([]);
@@ -249,4 +250,64 @@ test("blocked storage leaves an empty list that still works in this tab", () => 
   list.set("?mob=7443", true);
   expect(list.views).toEqual(["?mob=7443"]);
   expect(list.unsaved).toBe("blocked");
+});
+
+const A = "?kind=mob&min=50&max=60&elites=0&zone=1";
+const B = "?kind=mob&min=50&max=60&elites=0&rank=frequent&zone=2";
+
+test("a version 1 list is shown as it is: loading, storage events and a redundant save write nothing", () => {
+  const t = tab(legacy([A, HERB]));
+  const list = new FavoriteList(browserFavorites(t.win));
+  list.listen();
+  expect(list.views).toEqual([A, HERB]);
+  expect(list.has(A)).toBe(true);
+  t.store.set(FAVORITES_KEY, legacy([HERB, A]));
+  t.changed(FAVORITES_KEY);
+  expect(list.views).toEqual([HERB, A]);
+  list.set(A, true);
+  list.set("?mob=7443", false);
+  expect(t.writes).toEqual([]);
+  expect(t.store.get(FAVORITES_KEY)).toBe(legacy([HERB, A]));
+});
+
+test("an explicit save upgrades a version 1 list to version 2, and so does a separate removal", () => {
+  const saving = tab(legacy([A]));
+  new FavoriteList(browserFavorites(saving.win)).set(B, true);
+  expect(saving.writes).toEqual([stored([B, A])]);
+
+  const removing = tab(legacy([A, HERB]));
+  new FavoriteList(browserFavorites(removing.win)).set(HERB, false);
+  expect(removing.writes).toEqual([stored([A])]);
+});
+
+test("a failed save on a version 1 list leaves it alone, and a redundant save later writes version 2 once", () => {
+  const t = tab(legacy([A]));
+  const list = new FavoriteList(browserFavorites(t.win));
+  list.set(A, true);
+  expect(t.writes).toEqual([]);
+
+  t.fail.write = true;
+  list.set(B, true);
+  expect(t.store.get(FAVORITES_KEY)).toBe(legacy([A]));
+  expect(list.unsaved).toBe("failed");
+  expect(list.views).toEqual([B, A]);
+
+  t.fail.write = false;
+  list.set(A, true);
+  expect(t.writes).toEqual([stored([B, A])]);
+  expect(list.unsaved).toBeUndefined();
+  list.set(A, true);
+  expect(t.writes).toHaveLength(1);
+});
+
+test("legacy and frequent entries survive a reload and reach another tab", () => {
+  const t = tab(legacy([A, "?mob=7443"]));
+  const list = new FavoriteList(browserFavorites(t.win));
+  const other = new FavoriteList(browserFavorites(t.win));
+  other.listen();
+  list.set(B, true);
+  t.changed(FAVORITES_KEY);
+  expect(other.views).toEqual([B, A, "?mob=7443"]);
+  expect(new FavoriteList(browserFavorites(t.win)).views).toEqual([B, A, "?mob=7443"]);
+  expect(t.writes).toEqual([stored([B, A, "?mob=7443"])]);
 });

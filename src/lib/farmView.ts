@@ -1,13 +1,16 @@
 import { DEFAULT_SETTINGS, DEFAULT_TARGET_MOBS, DEFAULT_TARGET_SORT, SORTS, isId, parseSettings } from "./prefs";
-import type { Settings } from "./scoring";
+import type { IncomeMode, Settings } from "./scoring";
 import type { TargetSort } from "./target";
 import type { World } from "./world";
 
 export type FarmFilter = Omit<Settings, "actionsPerHour">;
 
-/** A farm a link or bookmark can describe. A `zone` of null follows the best result; a number pins that zone. */
+/**
+ * A farm a link or bookmark can describe. A `zone` of null follows the best result; a number pins that zone.
+ * A ranked view without `rank` ranks by expected income, so links from before the option keep their meaning.
+ */
 export type FarmView =
-  | { view: "ranked"; filter: FarmFilter; zone: number | null }
+  | { view: "ranked"; filter: FarmFilter; zone: number | null; rank?: "frequent" }
   | { view: "item"; id: number; sort: TargetSort; mobs: boolean; zone: number | null }
   | { view: "mob"; id: number; zone: number | null };
 
@@ -20,11 +23,20 @@ export interface FarmResult {
   notices: FarmNotice[];
 }
 
-const OWNED_KEYS = ["kind", "min", "max", "skill", "elites", "item", "mob", "sort", "mobs", "zone"];
+const OWNED_KEYS = ["kind", "min", "max", "skill", "elites", "rank", "item", "mob", "sort", "mobs", "zone"];
 
 /** The unpinned ranked view of these settings, without the private rate. Callers pass the defaults or the saved settings. */
 export function rankedView({ kind, minLevel, maxLevel, skill, elites }: Settings): RankedView {
   return { view: "ranked", filter: { kind, minLevel, maxLevel, skill, elites }, zone: null };
+}
+
+export const rankMode = (view: RankedView): IncomeMode => view.rank ?? "expected";
+
+/** The view ranked by this income; expected drops the property, and the view on screen comes back unchanged. */
+export function withRank(view: RankedView, mode: IncomeMode): RankedView {
+  if (rankMode(view) === mode) return view;
+  const { rank: _, ...rest } = view;
+  return mode === "frequent" ? { ...rest, rank: mode } : rest;
 }
 
 const invalidLink = (): FarmResult => ({ view: rankedView(DEFAULT_SETTINGS), notices: ["invalid-link"] });
@@ -101,11 +113,12 @@ export function parseFarmQuery(search: string): FarmResult | null {
   }
 
   const { filter, invalid } = parseRanked(params);
-  if (invalid) notices.unshift("invalid-filter");
-  return { view: { view: "ranked", filter, zone }, notices };
+  const rank = params.get("rank");
+  if (invalid || (rank !== null && rank !== "expected" && rank !== "frequent")) notices.unshift("invalid-filter");
+  return { view: { view: "ranked", filter, zone, ...(rank === "frequent" && { rank }) }, notices };
 }
 
-/** The canonical query string of a view, with only the fields that apply to it and the zone pin last. */
+/** The canonical query string of a view, with only the fields that apply to it, the rank after the filters and the zone pin last. */
 export function encodeFarmQuery(view: FarmView): string {
   const query = new URLSearchParams();
   switch (view.view) {
@@ -117,6 +130,7 @@ export function encodeFarmQuery(view: FarmView): string {
         query.set("max", String(maxLevel));
         query.set("elites", elites ? "1" : "0");
       } else query.set("skill", String(skill));
+      if (view.rank) query.set("rank", view.rank);
       break;
     }
     case "item":

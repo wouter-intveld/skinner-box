@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { encodeFarmQuery, parseFarmQuery, rankedView, resolveFarmView, type FarmResult, type FarmView } from "./farmView";
+import {
+  encodeFarmQuery,
+  parseFarmQuery,
+  rankMode,
+  rankedView,
+  resolveFarmView,
+  withRank,
+  type FarmResult,
+  type FarmView,
+  type RankedView,
+} from "./farmView";
 import { DEFAULT_SETTINGS, parsePrefs } from "./prefs";
 import { mob } from "./testFixtures";
 import type { Item, World } from "./world";
@@ -28,6 +38,8 @@ const canonical: [string, FarmView][] = [
   ["?mob=7443&zone=618", { view: "mob", id: 7443, zone: 618 }],
   ["?item=5&sort=spawns&mobs=0", { view: "item", id: 5, sort: "spawns", mobs: false, zone: null }],
   ["?mob=5", { view: "mob", id: 5, zone: null }],
+  [`${DEFAULT_RANKED}&rank=frequent`, { view: "ranked", filter: { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false }, zone: null, rank: "frequent" }],
+  ["?kind=herb&skill=300&rank=frequent&zone=618", { view: "ranked", filter: { kind: "herb", minLevel: 50, maxLevel: 60, skill: 300, elites: false }, zone: 618, rank: "frequent" }],
 ];
 
 test("canonical queries parse to their view and encode back unchanged", () => {
@@ -36,6 +48,51 @@ test("canonical queries parse to their view and encode back unchanged", () => {
     expect(parsed).toEqual({ view: expected, notices: [] });
     expect(encodeFarmQuery(expected)).toBe(search);
   }
+});
+
+test("the expected ranking stays the default and is never written, so older links keep their exact query", () => {
+  for (const search of [DEFAULT_RANKED, "?kind=ore&skill=175&zone=618", "?kind=mob&min=10&max=20&elites=1"]) {
+    const parsed = view(search);
+    expect("rank" in parsed).toBe(false);
+    expect(encodeFarmQuery(parsed)).toBe(search);
+  }
+  expect(parseFarmQuery(`${DEFAULT_RANKED}&rank=expected`)).toEqual({ view: view(DEFAULT_RANKED), notices: [] });
+  expect(encodeFarmQuery(view(`${DEFAULT_RANKED}&rank=expected&zone=618`))).toBe(`${DEFAULT_RANKED}&zone=618`);
+  expect(encodeFarmQuery(view(`?zone=618&rank=frequent&elites=0&max=60&min=50&kind=mob`))).toBe(`${DEFAULT_RANKED}&rank=frequent&zone=618`);
+  expect(parseFarmQuery("?rank=frequent")).toEqual({ view: { ...rankedView(DEFAULT_SETTINGS), rank: "frequent" }, notices: [] });
+});
+
+test("an invalid rank falls back to expected with the filter notice and keeps the other fields", () => {
+  for (const rank of ["bad", "", "Frequent", "1"]) {
+    const parsed = parseFarmQuery(`${DEFAULT_RANKED}&rank=${rank}&zone=4`);
+    expect(parsed).toEqual({ view: { ...view(DEFAULT_RANKED), zone: 4 }, notices: ["invalid-filter"] });
+    expect("rank" in parsed!.view).toBe(false);
+  }
+  expect(parseFarmQuery("?kind=mob&min=20&max=abc&elites=0&rank=bad")).toEqual({
+    view: { view: "ranked", filter: { kind: "mob", minLevel: 20, maxLevel: 60, skill: 300, elites: false }, zone: null },
+    notices: ["invalid-filter"],
+  });
+});
+
+test("a single rank key on a target is ignored, and a repeated one rejects the link", () => {
+  expect(parseFarmQuery("?item=2589&sort=rate&mobs=1&rank=frequent")).toEqual({ view: view("?item=2589&sort=rate&mobs=1"), notices: [] });
+  expect(parseFarmQuery("?mob=7443&rank=bad&zone=618")).toEqual({ view: view("?mob=7443&zone=618"), notices: [] });
+  expect(encodeFarmQuery(view("?mob=7443&rank=frequent"))).toBe("?mob=7443");
+  for (const search of [`${DEFAULT_RANKED}&rank=frequent&rank=frequent`, `${DEFAULT_RANKED}&rank=frequent&rank=expected`, "?mob=7443&rank=frequent&rank=frequent"]) {
+    expect({ search, ...parseFarmQuery(search) }).toEqual({ search, ...fallback });
+  }
+});
+
+test("withRank sets frequent and removes the property for expected", () => {
+  const ranked = view(`${DEFAULT_RANKED}&zone=618`) as RankedView;
+  const frequent = withRank(ranked, "frequent");
+  expect(encodeFarmQuery(frequent)).toBe(`${DEFAULT_RANKED}&rank=frequent&zone=618`);
+  expect(rankMode(frequent)).toBe("frequent");
+  const expected = withRank(frequent, "expected");
+  expect("rank" in expected).toBe(false);
+  expect(rankMode(expected)).toBe("expected");
+  expect(withRank(ranked, "expected")).toBe(ranked);
+  expect(withRank(frequent, "frequent")).toBe(frequent);
 });
 
 test("an explicit zone pin differs from automatic, and mob and item ids stay apart", () => {

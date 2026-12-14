@@ -10,7 +10,7 @@ const world = {
   items: { 2589: { name: "Linen Cloth" } },
 } as unknown as World;
 
-const stored = (views: unknown, version: unknown = 1) => JSON.stringify({ version, views });
+const stored = (views: unknown, version: unknown = 2) => JSON.stringify({ version, views });
 
 test("missing, malformed and wrongly shaped storage reads as an empty list that may be written", () => {
   for (const raw of [null, "{not json", "null", "[]", "7", '"text"', "{}", stored("?mob=7443"), stored(["?mob=7443"], "1"), stored(["?mob=7443"], 0)]) {
@@ -19,8 +19,16 @@ test("missing, malformed and wrongly shaped storage reads as an empty list that 
 });
 
 test("a list from a newer version is not read and must not be overwritten", () => {
-  expect(parseFavorites(stored(["?mob=7443"], 2))).toEqual({ views: [], writable: false });
+  expect(parseFavorites(stored(["?mob=7443"], 3))).toEqual({ views: [], writable: false });
   expect(parseFavorites(JSON.stringify({ version: 3, favorites: {} }))).toEqual({ views: [], writable: false });
+});
+
+test("version 1 and version 2 lists both read, so older favorites keep working without a migration", () => {
+  const legacy = ["?kind=mob&min=50&max=60&elites=0&zone=618", "?mob=7443"];
+  expect(parseFavorites(stored(legacy, 1))).toEqual({ views: legacy, writable: true });
+  const mixed = ["?kind=mob&min=50&max=60&elites=0&rank=frequent&zone=618", ...legacy];
+  expect(parseFavorites(stored(mixed, 2))).toEqual({ views: mixed, writable: true });
+  expect(parseFavorites(stored(["?kind=mob&min=50&max=60&elites=0&zone=618&rank=frequent", "?mob=7443&rank=frequent"])).views).toEqual([]);
 });
 
 test("keeps canonical queries in order, drops invalid entries and duplicates", () => {
@@ -55,7 +63,7 @@ test("saving puts a farm first, keeps pins and variants apart, and changes nothi
 
 test("a serialized list reads back unchanged", () => {
   const views = ["?kind=mob&min=50&max=60&elites=0", "?mob=7443&zone=618"];
-  expect(JSON.parse(serializeFavorites(views))).toEqual({ version: 1, views });
+  expect(JSON.parse(serializeFavorites(views))).toEqual({ version: 2, views });
   expect(parseFavorites(serializeFavorites(views))).toEqual({ views, writable: true });
 });
 
@@ -90,6 +98,19 @@ test("labels come from world names, the filters and the pinned zone", () => {
     view: { view: "item", id: 2589, sort: "rate", mobs: true, zone: null },
   });
   expect(describeFavorite("?mob=7443&zone=9999", world)).toMatchObject({ title: "Rabid Shardtooth", detail: "Mob", place: "Zone 9999" });
+});
+
+test("a frequent ranking reads as its own favorite, apart from the expected one", () => {
+  expect(describeFavorite("?kind=mob&min=50&max=60&elites=0&rank=frequent&zone=618", world)).toMatchObject({
+    title: "Mobs",
+    detail: "Levels 50–60 · no elites · Frequent items + coin",
+    place: "Winterspring",
+    view: { rank: "frequent", zone: 618 },
+  });
+  expect(describeFavorite("?kind=herb&skill=300&rank=frequent", world)).toMatchObject({ detail: "Herbalism 300 · Frequent items + coin" });
+  const frequent = describeFavorite("?kind=mob&min=50&max=60&elites=0&rank=frequent", world);
+  if (!frequent.available) throw new Error("Missing ranked farm");
+  expect(favoriteQuery(frequent.view, 618)).toBe("?kind=mob&min=50&max=60&elites=0&rank=frequent&zone=618");
 });
 
 test("a farm the world does not have stays unavailable instead of turning into another farm", () => {

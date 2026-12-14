@@ -1,8 +1,10 @@
 import {
   encodeFarmQuery,
   parseFarmQuery,
+  rankMode,
   rankedView,
   resolveFarmView,
+  withRank,
   type FarmFilter,
   type FarmNotice,
   type FarmView,
@@ -66,13 +68,15 @@ export const savedView = (prefs: Prefs): FarmView => (prefs.target ? targetView(
 
 /**
  * Switches the ranked kind and drops the pin; choosing the kind on screen keeps the view. Fields the current kind
- * uses carry over; the rest come from saved preferences, because a link leaves the fields of other kinds at their defaults.
+ * uses carry over, and so does the ranking; the rest come from saved preferences, because a link leaves the fields
+ * of other kinds at their defaults.
  */
 export function withKind(view: RankedView, kind: SourceKind, prefs: Prefs): RankedView {
   const f = view.filter;
   if (f.kind === kind) return view;
   const current = f.kind === "mob" ? { minLevel: f.minLevel, maxLevel: f.maxLevel, elites: f.elites } : { skill: f.skill };
-  return { view: "ranked", filter: { ...rankedView(prefs.settings).filter, ...current, kind }, zone: null };
+  const filter = { ...rankedView(prefs.settings).filter, ...current, kind };
+  return withRank({ view: "ranked", filter, zone: null }, rankMode(view));
 }
 
 /** Undefined while an edit is out of range or reverses the levels, so half-typed input never reaches a link. */

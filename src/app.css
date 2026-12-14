@@ -53,6 +53,16 @@ button {
   cursor: pointer;
 }
 
+/* Text for screen readers only, such as names that a visible label shortens. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 select,
 input[type="number"] {
   font: inherit;

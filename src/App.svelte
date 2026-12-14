@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import FarmActions from "./lib/FarmActions.svelte";
   import FavoritesMenu from "./lib/FavoritesMenu.svelte";
+  import IncomeBreakdown from "./lib/IncomeBreakdown.svelte";
   import LootTable from "./lib/LootTable.svelte";
   import Money from "./lib/Money.svelte";
   import { TOP_SOURCES } from "./lib/Pin.svelte";
@@ -10,16 +11,38 @@
   import TargetView from "./lib/TargetView.svelte";
   import Tooltip from "./lib/Tooltip.svelte";
   import Workspace from "./lib/Workspace.svelte";
-  import ZoneGrid from "./lib/ZoneGrid.svelte";
+  import ZoneComparison from "./lib/ZoneComparison.svelte";
+  import ZoneGrid, { COLLAPSED } from "./lib/ZoneGrid.svelte";
+  import {
+    MAX_COMPARED,
+    NO_COMPARISON,
+    clearCompared,
+    comparedIds,
+    comparedRows,
+    comparisonScope,
+    reconcileCompared,
+    settledRows,
+    toggleCompared,
+    type Comparison,
+  } from "./lib/comparison";
   import ZoneMap from "./lib/ZoneMap.svelte";
   import { errorText } from "./lib/errors";
   import { FavoriteList, browserFavorites, setFavorites } from "./lib/favorites.svelte";
-  import { encodeFarmQuery, type FarmFilter, type FarmNotice } from "./lib/farmView";
+  import { encodeFarmQuery, rankMode, withRank, type FarmFilter, type FarmNotice } from "./lib/farmView";
   import { market } from "./lib/market.svelte";
   import { Navigation, browserHistory, editFilter, targetView, withKind } from "./lib/navigation.svelte";
   import { DEFAULT_MARKET, LIMITS } from "./lib/prefs";
   import { validMarketKey } from "./lib/prices";
-  import { itemYields, priceZones, sourceShares, sourceValuer, zoneYields, type ZoneResult } from "./lib/scoring";
+  import {
+    itemYields,
+    priceZones,
+    rankByIncome,
+    sourceShares,
+    sourceValuer,
+    zoneYields,
+    type IncomeMode,
+    type ZoneResult,
+  } from "./lib/scoring";
   import { createMinutesField } from "./lib/minutesField.svelte";
   import { SESSION_PRESETS, forSession, formatCount } from "./lib/session";
   import { createSettings } from "./lib/settings.svelte";
@@ -30,6 +53,10 @@
     { kind: "mob", label: "Mobs", verb: "kills" },
     { kind: "herb", label: "Herbs", verb: "nodes" },
     { kind: "ore", label: "Ore", verb: "nodes" },
+  ];
+  const RANKINGS: { mode: IncomeMode; label: string }[] = [
+    { mode: "expected", label: "Expected" },
+    { mode: "frequent", label: "Frequent items + coin" },
   ];
   const SHOWN_ITEMS = 12;
   const NOTICES: Record<FarmNotice, string> = {
@@ -87,9 +114,12 @@
   const book = $derived(noHouses ? undefined : loaded?.book);
 
   const yields = $derived(world && filter ? zoneYields(world, filter) : []);
-  const ranked: ZoneResult[] = $derived(
+  const expectedRows: ZoneResult[] = $derived(
     world && book ? priceZones(yields, world, book.prices, live.actionsPerHour) : [],
   );
+  // The ranking only reorders the priced rows, so switching it loads and prices nothing.
+  const mode = $derived(view?.view === "ranked" ? rankMode(view) : "expected");
+  const ranked = $derived(rankByIncome(expectedRows, mode));
   // The breakdowns below hang off the zone id and yield, not the ranked row, so a new
   // farming rate re-ranks zones without revaluing the selected zone's sources.
   const detailId = $derived((ranked.find((z) => z.zone.id === view?.zone) ?? ranked[0])?.zone.id);
@@ -107,6 +137,69 @@
   );
   const ranks = $derived(new Map(detailSources.slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
   const verb = $derived(KINDS.find((k) => k.kind === filter?.kind)?.verb);
+
+  // Zones picked for comparison live only in this tab's memory. They follow the current rows by id, so prices,
+  // rate, ranking and duration change their amounts but never which zones are compared.
+  let comparison: Comparison = $state.raw(NO_COMPARISON);
+  // A removal notice describes the filters that caused it, so the next filter edit retires it.
+  let removal: { filter: FarmFilter; text: string } | undefined = $state.raw();
+  const comparisonNotice = $derived(removal && removal.filter === filter ? removal.text : undefined);
+  const scope = $derived(comparisonScope(view));
+  const compared = $derived(comparedIds(comparison, scope));
+  const comparedZones = $derived(comparedRows(compared, ranked));
+  // Picks the rows on screen lack while results are unsettled (prices loading, no houses); they stay picked until prices settle.
+  const heldPicks = $derived(compared.length - comparedZones.length);
+  let showAllZones = $state(false);
+  // The grid comes back collapsed each time it reappears.
+  $effect(() => {
+    if (!ranked.length) showAllZones = false;
+  });
+  // Only a pick whose checkbox the grid lists can be unticked.
+  const pickListed = $derived((showAllZones ? ranked : ranked.slice(0, COLLAPSED)).some((z) => compared.includes(z.zone.id)));
+  const zoneNames = new Intl.ListFormat("en", { type: "conjunction" });
+
+  $effect(() => {
+    // Rows from no prices, or from the previous book while others load, are not settled, so they drop no zone.
+    const rows = settledRows(ranked, { shown: !!(world && filter && book), loading: market.pending !== undefined });
+    const { comparison: next, removed } = reconcileCompared(comparison, scope, rows);
+    if (next === comparison) return;
+    comparison = next;
+    const names = removed.map((id) => world?.zones.find((z) => z.id === id)?.name ?? `Zone ${id}`);
+    removal =
+      filter && names.length
+        ? {
+            filter,
+            text: `${zoneNames.format(names)} ${names.length === 1 ? "is" : "are"} not among these results, so the comparison no longer includes ${names.length === 1 ? "it" : "them"}.`,
+          }
+        : undefined;
+  });
+
+  function toggleCompare(zone: number) {
+    comparison = toggleCompared(comparison, scope, zone);
+    removal = undefined;
+  }
+
+  // Clear leaves with the selection: focus moves to the first box that can start a new one, or, in a view
+  // without zones, to the message that says why.
+  async function clearComparison() {
+    comparison = clearCompared(comparison, scope);
+    removal = undefined;
+    await tick();
+    (document.querySelector<HTMLElement>(".zone-grid .compare input") ?? document.getElementById("view-message"))?.focus();
+  }
+
+  // Focus takes the removed column's place, or moves to the grid once the table closes.
+  async function removeCompared(zone: number) {
+    const index = comparedZones.findIndex((z) => z.zone.id === zone);
+    toggleCompare(zone);
+    await tick();
+    const left = comparedZones.map((z) => z.zone.id);
+    const next =
+      left.length > 1
+        ? document.getElementById(`compare-remove-${left[Math.min(index, left.length - 1)]}`)
+        : (document.getElementById(`compare-${left[0]}`) ?? document.getElementById("compare-clear"));
+    next?.focus();
+  }
 
   const targetHref = (target: Target) => encodeFarmQuery(targetView(target, live, view));
 
@@ -132,6 +225,12 @@
     if (!next) return;
     saveFilterEdit(change);
     nav.edit({ ...view, filter: next });
+  }
+
+  // The ranking belongs to the view on screen, like its filters, but is never a saved preference.
+  function setRank(next: IncomeMode) {
+    if (view?.view !== "ranked") return;
+    nav.edit(withRank(view, next));
   }
 
   function setSort(sort: TargetSort) {
@@ -223,6 +322,17 @@
       <input type="number" min={LIMITS.skill.min} max={LIMITS.skill.max} step={LIMITS.skill.step} value={filter.skill} oninput={(e) => edit({ skill: e.currentTarget.valueAsNumber })} onchange={(e) => settle(e.currentTarget, filter.skill)} />
     </label>
   {/if}
+  <fieldset class="rank">
+    <legend>Rank by</legend>
+    <div class="tabs">
+      {#each RANKINGS as r (r.mode)}
+        <label class:active={mode === r.mode}>
+          <input type="radio" name="rank" value={r.mode} checked={mode === r.mode} onchange={() => setRank(r.mode)} />
+          {r.label}
+        </label>
+      {/each}
+    </div>
+  </fieldset>
   {/if}
   <label class="rate">
     {live.actionsPerHour} {view && view.view !== "ranked" ? "kills or nodes" : verb}/hour
@@ -288,26 +398,60 @@
 {#if world && view}
   <div class="notices" role="status">
     {#each nav.notices as notice (notice)}<p class="banner info">{NOTICES[notice]}</p>{/each}
+    {#if comparisonNotice}<p class="banner info">{comparisonNotice}</p>{/if}
   </div>
 {/if}
 
+<!--
+  One place for the comparison count and Clear, outside the branches below: whatever a branch shows instead of
+  the zones (no houses, loading, errors, empty results), picks it keeps can still be counted and cleared.
+-->
+{#if scope && (compared.length || ranked.length)}
+  <p class="comparing" id="compare-status">
+    {#if compared.length === 0}
+      Tick up to {MAX_COMPARED} zones to compare them side by side.
+    {:else}
+      {#if comparedZones.length === 1}1 zone picked.{:else if comparedZones.length > 1}Comparing {comparedZones.length} zones.{/if}
+      {#if heldPicks}
+        {heldPicks}{comparedZones.length ? " more" : ""} picked {heldPicks === 1 ? "zone is" : "zones are"} not shown until prices
+        settle, and {heldPicks === 1 ? "stays" : "stay"} picked.
+      {/if}
+      {#if compared.length >= MAX_COMPARED}
+        {MAX_COMPARED} is the most at once.
+        {#if pickListed}
+          Untick one to pick another.
+        {:else if comparedZones.length > 1}
+          Remove one in the comparison table, or clear the comparison, to pick another.
+        {:else}
+          Clear the comparison to pick another.
+        {/if}
+      {:else if ranked.length && compared.length === 1}
+        Tick a second zone to compare them.
+      {:else if ranked.length}
+        You can add one more.
+      {/if}
+      <button id="compare-clear" class="clear" onclick={clearComparison}>Clear comparison</button>
+    {/if}
+  </p>
+{/if}
+
 {#if loadError}
-  <p class="error">{loadError}</p>
+  <p class="error" id="view-message" tabindex="-1">{loadError}</p>
 {:else if !world || !view}
-  <p class="empty">Loading world data…</p>
+  <p class="empty" id="view-message" tabindex="-1">Loading world data…</p>
 {:else if noHouses}
-  <p class="empty">
+  <p class="empty" id="view-message" tabindex="-1">
     tk.gg lists no WoW Forever auction houses with prices right now, so there is nothing to rank.
     {@render retryList()}
   </p>
 {:else if !book && listError}
-  <p class="empty">Could not load the auction house list: {listError}. {@render retryList()}</p>
+  <p class="empty" id="view-message" tabindex="-1">Could not load the auction house list: {listError}. {@render retryList()}</p>
 {:else if !book && market.error}
-  <p class="empty">
+  <p class="empty" id="view-message" tabindex="-1">
     Could not load prices for {market.label(market.error.key)}: {market.error.message}. {@render retryPrices()}
   </p>
 {:else if !book}
-  <p class="empty">Loading prices…</p>
+  <p class="empty" id="view-message" tabindex="-1">Loading prices…</p>
 {:else if view.view !== "ranked"}
   <main>
     <TargetView
@@ -329,17 +473,26 @@
   </main>
   <Tooltip {world} {book} />
 {:else if ranked.length === 0}
-  <p class="empty">Nothing to farm with these filters.</p>
+  <p class="empty" id="view-message" tabindex="-1">Nothing to farm with these filters.</p>
 {:else}
   {@const icons = book.icons}
   <main>
     <ZoneGrid
       zones={ranked}
+      {mode}
       {minutes}
       selected={detail?.zone.id}
       href={(zone) => encodeFarmQuery({ ...view, zone })}
       onselect={(zone) => nav.go({ ...view, zone })}
+      compared={comparedZones.map((z) => z.zone.id)}
+      full={compared.length >= MAX_COMPARED}
+      oncompare={toggleCompare}
+      bind:showAll={showAllZones}
     />
+
+    {#if comparedZones.length > 1}
+      <ZoneComparison zones={comparedZones} {minutes} {mode} onremove={removeCompared} />
+    {/if}
 
     {#if detail}
       <article class="detail">
@@ -352,17 +505,17 @@
             <div class="stats">
               <div><span>Per hour</span><strong><Money copper={detail.goldPerHour} /></strong></div>
               <div><span>Per {verb === "kills" ? "kill" : "node"}</span><strong><Money copper={detail.goldPerHour / live.actionsPerHour} /></strong></div>
-              {#if detail.coinPerHour > 0}<div><span>Of which coin</span><strong><Money copper={detail.coinPerHour} /></strong></div>{/if}
               <div><span>Spawns</span><strong>{detail.spawns}</strong></div>
             </div>
             <div class="stats expected">
               <span class="period">Expected in {minutes} min</span>
               <div><span>Earnings</span><strong><Money copper={forSession(detail.goldPerHour, minutes)} /></strong></div>
-              {#if detail.coinPerHour > 0}<div><span>Of which coin</span><strong><Money copper={forSession(detail.coinPerHour, minutes)} /></strong></div>{/if}
               <div><span>{verb === "kills" ? "Kills" : "Nodes"}</span><strong>{formatCount(forSession(live.actionsPerHour, minutes))}</strong></div>
             </div>
           </div>
         </div>
+
+        <IncomeBreakdown zone={detail} {minutes} {mode} />
 
         <Workspace>
           {#snippet map()}
@@ -487,9 +640,39 @@
   .session .tabs button {
     padding: 0.3rem 0.7rem;
   }
-  .tabs button:focus-visible {
+  .tabs button:focus-visible,
+  .rank label:has(input:focus-visible) {
     outline: 2px solid var(--gold);
     outline-offset: 2px;
+  }
+  .rank {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    border: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+  .rank legend {
+    float: left;
+  }
+  .controls .rank label {
+    position: relative;
+    gap: 0;
+    padding: 0.3rem 0.7rem;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  /* The native radio keeps its keyboard and screen reader behavior; the label shows its state. */
+  .rank input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    cursor: pointer;
   }
   .tabs {
     display: flex;
@@ -502,7 +685,8 @@
     border-radius: 7px;
     color: var(--muted);
   }
-  .tabs button.active {
+  .tabs button.active,
+  .controls .rank label.active {
     background: var(--gold);
     color: #1a1406;
     font-weight: 600;
@@ -583,6 +767,23 @@
     padding: 3rem 2rem;
     color: var(--muted);
   }
+  .comparing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+    margin: 1rem 2rem 0;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  .clear {
+    color: var(--gold);
+    text-decoration: underline;
+  }
+  .clear:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+  }
   .error,
   .invalid {
     color: #ff6b6b;
@@ -624,6 +825,9 @@
     }
     .controls {
       margin: 0 1rem;
+    }
+    .comparing {
+      margin-inline: 1rem;
     }
     .detail {
       padding: 1rem;
