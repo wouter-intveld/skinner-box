@@ -541,8 +541,9 @@
     color: var(--gold);
   }
   .stats {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 0.5rem;
   }
   .stats div {
@@ -551,7 +552,6 @@
     padding: 0.45rem 0.85rem;
     background: var(--bg);
     border-radius: 9px;
-    min-width: 7.5rem;
   }
   .stats span {
     color: var(--muted);
@@ -562,6 +562,7 @@
   }
   .figures {
     display: grid;
+    width: min(100%, 41.5rem);
     gap: 0.5rem;
   }
   .expected div {
@@ -570,7 +571,8 @@
   }
   .stats .period {
     align-self: center;
-    min-width: 7.5rem;
+    text-align: center;
+    text-wrap: balance;
     text-transform: uppercase;
     letter-spacing: 0.1em;
   }
@@ -629,8 +631,14 @@
     .rate {
       margin-left: 0;
     }
-    .stats .period {
-      flex-basis: 100%;
+  }
+  @media (max-width: 760px) {
+    .stats {
+      grid-auto-flow: row;
+      grid-template-columns: repeat(auto-fit, minmax(clamp(40%, 9rem, 100%), 1fr));
+    }
+    .stats strong {
+      font-size: 1rem;
     }
   }
 </style>
