@@ -184,25 +184,56 @@ export async function fetchPrices(keys: string[]): Promise<PriceBook> {
   return toPriceBook(...overviews);
 }
 
+/** Requests still running, by URL, so concurrent callers share one download and its result. */
+const inFlight = new Map<string, Promise<unknown>>();
+
 /**
  * Fetches a tk.gg response, kept for 15 minutes in the Cache API where the browser offers it.
  * The cache only saves requests: when it fails, the response comes from the network.
  * Only bodies that `parse` accepts are cached or served from the cache.
+ * A call for a URL that is still loading shares that request, so every URL has one parser.
  */
-export async function fetchJson<T>(url: string, what: string, parse: Parse<T>): Promise<T> {
+export function fetchJson<T>(url: string, what: string, parse: Parse<T>): Promise<T> {
+  const pending = inFlight.get(url);
+  if (pending) return pending as Promise<T>;
+  const request = loadJson(url, what, parse).finally(() => inFlight.delete(url));
+  inFlight.set(url, request);
+  return request;
+}
+
+async function loadJson<T>(url: string, what: string, parse: Parse<T>): Promise<T> {
   const cache = await openCache();
   if (cache) {
     const hit = await cachedJson(cache, url, parse);
     if (hit !== undefined) return hit;
   }
 
+  const startedAt = Date.now();
   const body = await (await download(url, what)).text();
   const value = decode(body, parse, what);
-  if (cache) {
-    const headers = { "content-type": "application/json", [FETCHED_AT]: String(Date.now()) };
-    await cache.put(url, new Response(body, { headers })).catch((e) => console.warn(`Could not cache ${url}`, e));
-  }
+  if (cache) await store(cache, url, body, startedAt);
   return value;
+}
+
+/**
+ * Caches a body stamped with the time its request started. A response that is already 15 minutes
+ * old when it arrives is not cached, since a read would discard it anyway. Another tab may have
+ * stored a newer response meanwhile, possibly by a clock that runs ahead of this one. An entry is
+ * kept when its well-formed stamp is after `startedAt` and at most 15 minutes past now, fresh or
+ * not. A malformed stamp, one from `startedAt` or before, or one further in the future is
+ * replaced, so a broken clock cannot block writes for more than 15 minutes.
+ */
+async function store(cache: Cache, url: string, body: string, startedAt: number): Promise<void> {
+  if (Date.now() - startedAt >= CACHE_MS) return;
+  try {
+    const current = await cache.match(url);
+    const currentAt = current && fetchedAt(current.headers.get(FETCHED_AT));
+    if (currentAt !== undefined && currentAt > startedAt && currentAt <= Date.now() + CACHE_MS) return;
+    const headers = { "content-type": "application/json", [FETCHED_AT]: String(startedAt) };
+    await cache.put(url, new Response(body, { headers }));
+  } catch (e) {
+    console.warn(`Could not cache ${url}`, e);
+  }
 }
 
 async function openCache(): Promise<Cache | undefined> {
@@ -215,11 +246,16 @@ async function openCache(): Promise<Cache | undefined> {
   }
 }
 
+/** The fetch time when the header holds a well-formed one, else undefined. */
+function fetchedAt(header: string | null): number | undefined {
+  if (!header || !/^\d+$/.test(header)) return undefined;
+  const at = Number(header);
+  return Number.isSafeInteger(at) ? at : undefined;
+}
+
 /** Only a well-formed fetch time in the past and under 15 minutes old counts; anything else is a miss. */
-function isFresh(fetchedAt: string | null, now: number): boolean {
-  if (!fetchedAt || !/^\d+$/.test(fetchedAt)) return false;
-  const at = Number(fetchedAt);
-  return Number.isSafeInteger(at) && at <= now && now - at < CACHE_MS;
+function isFresh(at: number | undefined, now: number): boolean {
+  return at !== undefined && at <= now && now - at < CACHE_MS;
 }
 
 function decode<T>(body: string, parse: Parse<T>, what: string): T {
@@ -240,7 +276,7 @@ function decode<T>(body: string, parse: Parse<T>, what: string): T {
 async function cachedJson<T>(cache: Cache, url: string, parse: Parse<T>): Promise<T | undefined> {
   try {
     const hit = await cache.match(url);
-    if (!hit || !isFresh(hit.headers.get(FETCHED_AT), Date.now())) return undefined;
+    if (!hit || !isFresh(fetchedAt(hit.headers.get(FETCHED_AT)), Date.now())) return undefined;
     return parse(await hit.json());
   } catch (e) {
     console.warn(`Ignoring cached ${url}`, e);

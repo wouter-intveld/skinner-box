@@ -160,6 +160,20 @@ describe("fetchJson", () => {
     }) as unknown as typeof fetch;
   }
 
+  /** A download held until the test releases it; `requested` settles once fetchJson calls the network. */
+  function heldNetwork() {
+    calls = 0;
+    const requested = Promise.withResolvers<void>();
+    const reply = Promise.withResolvers<[string, number]>();
+    globalThis.fetch = (async () => {
+      calls++;
+      requested.resolve();
+      const [body, status] = await reply.promise;
+      return new Response(body, { status });
+    }) as unknown as typeof fetch;
+    return { requested: requested.promise, release: (body: string, status = 200) => reply.resolve([body, status]) };
+  }
+
   const realFetch = globalThis.fetch;
   const warn = spyOn(console, "warn").mockImplementation(() => {});
   afterEach(() => {
@@ -173,13 +187,14 @@ describe("fetchJson", () => {
     beforeEach(() => setSystemTime(NOW));
     afterEach(() => setSystemTime());
 
-    const fromCache = async (fetchedAt: string | undefined) => {
+    /** Whether the entry was served; a download replaces it unless `replaces` is false. */
+    const fromCache = async (fetchedAt: string | undefined, { replaces = true } = {}) => {
       const entries = fakeCaches();
       const headers: Record<string, string> = fetchedAt === undefined ? {} : { "x-fetched-at": fetchedAt };
       entries.set(URL, new Response('{"n":"cached"}', { headers }));
       network('{"n":"live"}');
       const value = await fetchJson(URL, "prices", named);
-      if (value.n === "live") expect(await entries.get(URL)!.json()).toEqual({ n: "live" });
+      if (value.n === "live") expect(await entries.get(URL)!.json()).toEqual({ n: replaces ? "live" : "cached" });
       return value.n === "cached";
     };
 
@@ -200,8 +215,10 @@ describe("fetchJson", () => {
       }
     });
 
-    test("treats a timestamp in the future as a miss", async () => {
-      expect(await fromCache(String(NOW + 1))).toBe(false);
+    test("treats a timestamp in the future as a miss, but keeps an entry up to 15 minutes ahead", async () => {
+      expect(await fromCache(String(NOW + 1), { replaces: false })).toBe(false);
+      expect(await fromCache(String(NOW + 15 * MINUTE), { replaces: false })).toBe(false);
+      expect(await fromCache(String(NOW + 15 * MINUTE + 1))).toBe(false);
       expect(await fromCache(String(NOW + 60 * MINUTE))).toBe(false);
     });
   });
@@ -247,6 +264,116 @@ describe("fetchJson", () => {
     network("<html>maintenance</html>");
     await expect(fetchJson(URL, "prices", named)).rejects.toThrow("prices: invalid JSON");
     expect(entries.has(URL)).toBe(false);
+  });
+
+  describe("concurrent calls for one URL", () => {
+    const setups: Record<string, () => void> = {
+      "the Cache API": () => fakeCaches(),
+      "no Cache API": () => {},
+      "a failing Cache API": () => fakeCaches("open"),
+    };
+    for (const [name, setup] of Object.entries(setups)) {
+      test(`share one download with ${name}`, async () => {
+        setup();
+        const net = heldNetwork();
+        const first = fetchJson(URL, "prices", named);
+        const second = fetchJson(URL, "prices", named);
+        await net.requested;
+        net.release('{"n":1}');
+        const [a, b] = await Promise.all([first, second]);
+        expect(calls).toBe(1);
+        expect(a).toEqual({ n: 1 });
+        expect(b).toBe(a);
+      });
+    }
+
+    test("a failed shared download rejects both callers, and the next call downloads again", async () => {
+      fakeCaches();
+      const failures = [
+        ["busy", 503, "prices: HTTP 503"],
+        ['{"error":"maintenance"}', 200, "prices: unexpected response"],
+      ] as const;
+      for (const [body, status, error] of failures) {
+        const net = heldNetwork();
+        const both = [fetchJson(URL, "prices", named), fetchJson(URL, "prices", named)];
+        await net.requested;
+        net.release(body, status);
+        await Promise.all(both.map((p) => expect(p).rejects.toThrow(error)));
+        expect(calls).toBe(1);
+      }
+      network('{"n":2}');
+      expect(await fetchJson(URL, "prices", named)).toEqual({ n: 2 });
+      expect(calls).toBe(1);
+    });
+  });
+
+  describe("cache writes", () => {
+    const START = Date.UTC(2026, 11, 14, 12);
+    afterEach(() => setSystemTime());
+
+    /** Starts a download at START and holds it until the clock reads START + 5 s. */
+    async function slowDownload() {
+      setSystemTime(START);
+      const entries = fakeCaches();
+      const net = heldNetwork();
+      const pending = fetchJson(URL, "prices", named);
+      await net.requested;
+      setSystemTime(START + 5000);
+      return { entries, pending, release: net.release };
+    }
+
+    test("stamp a download with the time its request started", async () => {
+      const { entries, pending, release } = await slowDownload();
+      release('{"n":1}');
+      await pending;
+      expect(entries.get(URL)!.headers.get("x-fetched-at")).toBe(String(START));
+    });
+
+    test("keep a newer entry that another tab wrote while an older download was running", async () => {
+      const { entries, pending, release } = await slowDownload();
+      store(entries, '{"n":"newer"}', 4000);
+      release('{"n":"older"}');
+      expect(await pending).toEqual({ n: "older" });
+      expect(await entries.get(URL)!.json()).toEqual({ n: "newer" });
+    });
+
+    test("keep a newer entry that has gone stale by the time an older download settles", async () => {
+      const { entries, pending, release } = await slowDownload();
+      entries.set(URL, new Response('{"n":"newer"}', { headers: { "x-fetched-at": String(START + 1000) } }));
+      setSystemTime(START + 15 * MINUTE + 1000);
+      release('{"n":"older"}');
+      expect(await pending).toEqual({ n: "older" });
+      expect(entries.get(URL)!.headers.get("x-fetched-at")).toBe(String(START + 1000));
+      expect(await entries.get(URL)!.json()).toEqual({ n: "newer" });
+    });
+
+    test("keep a newer entry from a tab whose clock runs ahead of this one", async () => {
+      const { entries, pending, release } = await slowDownload();
+      entries.set(URL, new Response('{"n":"newer"}', { headers: { "x-fetched-at": String(START + 1000) } }));
+      setSystemTime(START + 999);
+      release('{"n":"older"}');
+      expect(await pending).toEqual({ n: "older" });
+      expect(entries.get(URL)!.headers.get("x-fetched-at")).toBe(String(START + 1000));
+      expect(await entries.get(URL)!.json()).toEqual({ n: "newer" });
+    });
+
+    test("replace an entry stamped more than 15 minutes in the future", async () => {
+      const { entries, pending, release } = await slowDownload();
+      const farFuture = String(START + 5000 + 15 * MINUTE + 1);
+      entries.set(URL, new Response('{"n":"garbage"}', { headers: { "x-fetched-at": farFuture } }));
+      release('{"n":"live"}');
+      expect(await pending).toEqual({ n: "live" });
+      expect(entries.get(URL)!.headers.get("x-fetched-at")).toBe(String(START));
+      expect(await entries.get(URL)!.json()).toEqual({ n: "live" });
+    });
+
+    test("do not cache a response that expired before its download settled", async () => {
+      const { entries, pending, release } = await slowDownload();
+      setSystemTime(START + 15 * MINUTE);
+      release('{"n":"late"}');
+      expect(await pending).toEqual({ n: "late" });
+      expect(entries.has(URL)).toBe(false);
+    });
   });
 
   test("reports HTTP errors and does not cache them", async () => {
