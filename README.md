@@ -91,6 +91,7 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 - Containers that open without a key (fishing crates and trunks, clams, bloated fish, Message in a Bottle) contribute their expected items and coin, including contents of nested containers. Mob coin also includes kill money. Pool coin covers all catches in the pool. Locked chests and lockboxes count as the item itself, at its auction or vendor price.
 - An item sells at the lower of its cheapest listing and its average sale price over the last 24h, minus the 5% AH cut. This keeps a sold-out market with only overpriced listings left from inflating the value.
 - Units beyond the item's 24h sales volume per hour are valued at the vendor price. Soulbound items and items without sales are always vendored.
+- Every positive drop chance is kept, however small, with four significant digits. Rare drops such as a 0.01% staff stay in `world.json` and in the target search.
 - Shared loot tables (world drops) are stored once in `world.json` and rolled per source with their expected number of rolls.
 - A loot group drops at most one row. If explicit chances exceed 100% in total, CMaNGOS shuffles the rows and makes one cumulative roll. We average over all orders: 15% and 100% become 7.5% and 92.5%. Quest items can win that roll but add no value. Zero-chance rows share any remainder, so they get nothing in an overfull group.
 - Instances are not included: pfQuest has no open-world coordinates for them.

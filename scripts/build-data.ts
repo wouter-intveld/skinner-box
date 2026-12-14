@@ -105,7 +105,7 @@ const scale = (loot: Loot, factor: number): Loot => loot.map(([item, n]) => [ite
 // Containers that open without a key (crates, trunks, clams) count as their contents.
 function toLoot(expected: Map<number, number>): LootYield {
   const { coin, items } = openContainers(expected, containers);
-  return { coin, loot: [...items].filter(([, n]) => n >= 0.0005).map(([item, n]) => [item, round(n)]) };
+  return { coin, loot: [...items].filter(([, n]) => n > 0).map(([item, n]) => [item, round(n)]) };
 }
 
 const hasLoot = ({ coin, loot }: LootYield) => coin > 0 || loot.length > 0;
