@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
-import { defaultFarmView, encodeFarmQuery, parseFarmQuery, resolveFarmView, type FarmResult, type FarmView } from "./farmView";
-import { parsePrefs } from "./prefs";
-import type { Item, Mob, World } from "./world";
-
-const mob = (id: number): Mob => ({ kind: "mob", id, name: `mob ${id}`, zones: [[618, 4]], loot: [], refs: [], level: [50, 52], elite: false, hostile: true, coin: 0 });
+import { encodeFarmQuery, parseFarmQuery, rankedView, resolveFarmView, type FarmResult, type FarmView } from "./farmView";
+import { DEFAULT_SETTINGS, parsePrefs } from "./prefs";
+import { mob } from "./testFixtures";
+import type { Item, World } from "./world";
 const world: World = {
   source: "test",
   zones: [{ id: 618, name: "Winterspring" }],
@@ -15,7 +14,7 @@ const world: World = {
 const DEFAULT_RANKED = "?kind=mob&min=50&max=60&elites=0";
 const view = (search: string) => parseFarmQuery(search)!.view;
 const notices = (search: string) => parseFarmQuery(search)?.notices;
-const fallback: FarmResult = { view: defaultFarmView(), notices: ["invalid-link"] };
+const fallback: FarmResult = { view: rankedView(DEFAULT_SETTINGS), notices: ["invalid-link"] };
 
 const canonical: [string, FarmView][] = [
   [DEFAULT_RANKED, { view: "ranked", filter: { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false }, zone: null }],
@@ -49,7 +48,7 @@ test("a query without farm fields yields nothing, so saved preferences apply", (
 });
 
 test("a bare zone is the default ranked mobs pinned, and a bare item is the default item view", () => {
-  expect(parseFarmQuery("?zone=618")).toEqual({ view: { ...defaultFarmView(), zone: 618 }, notices: [] });
+  expect(parseFarmQuery("?zone=618")).toEqual({ view: { ...rankedView(DEFAULT_SETTINGS), zone: 618 }, notices: [] });
   expect(parseFarmQuery("?item=2589")).toEqual({ view: { view: "item", id: 2589, sort: "spawns", mobs: false, zone: null }, notices: [] });
   expect(encodeFarmQuery(view("?zone=618"))).toBe(`${DEFAULT_RANKED}&zone=618`);
 });

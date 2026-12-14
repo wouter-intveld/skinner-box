@@ -11,6 +11,8 @@ export type FarmView =
   | { view: "item"; id: number; sort: TargetSort; mobs: boolean; zone: number | null }
   | { view: "mob"; id: number; zone: number | null };
 
+export type RankedView = Extract<FarmView, { view: "ranked" }>;
+
 export type FarmNotice = "invalid-link" | "invalid-filter" | "invalid-zone" | "unavailable-zone";
 
 export interface FarmResult {
@@ -20,12 +22,12 @@ export interface FarmResult {
 
 const OWNED_KEYS = ["kind", "min", "max", "skill", "elites", "item", "mob", "sort", "mobs", "zone"];
 
-export function defaultFarmView(): FarmView {
-  const { kind, minLevel, maxLevel, skill, elites } = DEFAULT_SETTINGS;
+/** The unpinned ranked view of these settings, without the private rate. Callers pass the defaults or the saved settings. */
+export function rankedView({ kind, minLevel, maxLevel, skill, elites }: Settings): RankedView {
   return { view: "ranked", filter: { kind, minLevel, maxLevel, skill, elites }, zone: null };
 }
 
-const invalidLink = (): FarmResult => ({ view: defaultFarmView(), notices: ["invalid-link"] });
+const invalidLink = (): FarmResult => ({ view: rankedView(DEFAULT_SETTINGS), notices: ["invalid-link"] });
 
 /** A string of ASCII digits becomes a number; anything else stays text so the validators reject it. */
 const integer = (text: string): number | string => (/^[0-9]+$/.test(text) ? Number(text) : text);

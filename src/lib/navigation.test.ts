@@ -1,19 +1,9 @@
 import { expect, test } from "bun:test";
-import { encodeFarmQuery, type FarmView } from "./farmView";
-import {
-  Navigation,
-  browserHistory,
-  editFilter,
-  fitsSaved,
-  targetView,
-  withKind,
-  type HistoryPort,
-  type RankedView,
-} from "./navigation.svelte";
+import { encodeFarmQuery, type FarmView, type RankedView } from "./farmView";
+import { Navigation, browserHistory, editFilter, fitsSaved, targetView, withKind, type HistoryPort } from "./navigation.svelte";
 import { parsePrefs, type Prefs } from "./prefs";
-import type { Item, Mob, World } from "./world";
-
-const mob = (id: number): Mob => ({ kind: "mob", id, name: `mob ${id}`, zones: [[618, 4]], loot: [], refs: [], level: [50, 52], elite: false, hostile: true, coin: 0 });
+import { mob } from "./testFixtures";
+import type { Item, World } from "./world";
 const world: World = {
   source: "test",
   zones: [

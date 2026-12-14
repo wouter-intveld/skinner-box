@@ -11,7 +11,8 @@
   import ZoneMap from "./ZoneMap.svelte";
   import { describeSource, formatOdds } from "./format";
   import { encodeFarmQuery, type FarmView } from "./farmView";
-  import { isPlainClick, type RankedView, type TargetFarmView } from "./navigation.svelte";
+  import type { RankedView } from "./farmView";
+  import { isPlainClick, type TargetFarmView } from "./navigation.svelte";
   import type { PriceBook } from "./prices";
   import { itemYields, sourceLoot, sourceValuer } from "./scoring";
   import { forSession, formatCount } from "./session";

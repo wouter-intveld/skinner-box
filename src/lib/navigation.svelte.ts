@@ -1,9 +1,17 @@
-import { encodeFarmQuery, parseFarmQuery, resolveFarmView, type FarmFilter, type FarmNotice, type FarmView } from "./farmView";
+import {
+  encodeFarmQuery,
+  parseFarmQuery,
+  rankedView,
+  resolveFarmView,
+  type FarmFilter,
+  type FarmNotice,
+  type FarmView,
+  type RankedView,
+} from "./farmView";
 import { DEFAULT_SETTINGS, parseSettings, type Prefs } from "./prefs";
 import type { Target } from "./target";
 import type { SourceKind, World } from "./world";
 
-export type RankedView = Extract<FarmView, { view: "ranked" }>;
 export type TargetFarmView = Exclude<FarmView, { view: "ranked" }>;
 
 /** What a target entry remembers: the canonical query of the ranked view it was opened from. */
@@ -46,20 +54,15 @@ export function browserHistory(win: BrowserWindow = window): HistoryPort {
 export const isPlainClick = (e: MouseEvent) =>
   e.button === 0 && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 
-export function savedRankedView(prefs: Prefs): RankedView {
-  const { kind, minLevel, maxLevel, skill, elites } = prefs.settings;
-  return { view: "ranked", filter: { kind, minLevel, maxLevel, skill, elites }, zone: null };
-}
-
 /** Choosing the target already on screen keeps its view, pin and options. */
-export function targetView(target: Target, prefs: Prefs, current?: FarmView): TargetFarmView {
+export function targetView(target: Target, prefs: Pick<Prefs, "targetSort" | "targetMobs">, current?: FarmView): TargetFarmView {
   if (current && current.view !== "ranked" && current.view === target.kind && current.id === target.id) return current;
   return target.kind === "item"
     ? { view: "item", id: target.id, sort: prefs.targetSort, mobs: prefs.targetMobs, zone: null }
     : { view: "mob", id: target.id, zone: null };
 }
 
-export const savedView = (prefs: Prefs): FarmView => (prefs.target ? targetView(prefs.target, prefs) : savedRankedView(prefs));
+export const savedView = (prefs: Prefs): FarmView => (prefs.target ? targetView(prefs.target, prefs) : rankedView(prefs.settings));
 
 /**
  * Switches the ranked kind and drops the pin; choosing the kind on screen keeps the view. Fields the current kind
@@ -69,7 +72,7 @@ export function withKind(view: RankedView, kind: SourceKind, prefs: Prefs): Rank
   const f = view.filter;
   if (f.kind === kind) return view;
   const current = f.kind === "mob" ? { minLevel: f.minLevel, maxLevel: f.maxLevel, elites: f.elites } : { skill: f.skill };
-  return { view: "ranked", filter: { ...savedRankedView(prefs).filter, ...current, kind }, zone: null };
+  return { view: "ranked", filter: { ...rankedView(prefs.settings).filter, ...current, kind }, zone: null };
 }
 
 /** Undefined while an edit is out of range or reverses the levels, so half-typed input never reaches a link. */
@@ -84,7 +87,7 @@ export function editFilter(filter: FarmFilter, change: Partial<FarmFilter>): Far
  * Whether a deliberate filter edit, applied alone to the saved filters, leaves them valid. An edit that does not fit
  * changes only the view on screen: the saved levels stay as they were, and a bound the user did not edit is never saved.
  */
-export const fitsSaved = (prefs: Prefs, change: Partial<FarmFilter>) => editFilter(savedRankedView(prefs).filter, change) !== undefined;
+export const fitsSaved = (prefs: Prefs, change: Partial<FarmFilter>) => editFilter(rankedView(prefs.settings).filter, change) !== undefined;
 
 function readEntry(state: unknown): RankedView | undefined {
   if (typeof state !== "object" || state === null || !("ranked" in state) || typeof state.ranked !== "string") return;
@@ -116,7 +119,12 @@ export class Navigation {
 
   /** The ranked view this target was opened from, or the saved filters when it was opened from a link. */
   get back(): RankedView {
-    return this.#from ?? savedRankedView(this.#saved());
+    return this.backFrom();
+  }
+
+  /** A Back click can reuse the saved snapshot from clearing the target. */
+  backFrom(saved?: Prefs): RankedView {
+    return this.#from ?? rankedView((saved ?? this.#saved()).settings);
   }
 
   listen(): () => void {
