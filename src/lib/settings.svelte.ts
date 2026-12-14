@@ -46,6 +46,13 @@ export function createSettings(storage: Pick<Storage, "getItem" | "setItem"> = {
     live[key] = value;
   }
 
+  // A fallback for an unavailable market is saved only while the saved key is still that market, so a key another tab
+  // saved meanwhile stays. This tab shows the fallback either way.
+  function replaceMarketKey(unavailable: string, fallback: string) {
+    update((latest) => latest.marketKey === unavailable ? { ...latest, marketKey: fallback } : latest);
+    live.marketKey = fallback;
+  }
+
   // Only the edited kind's rate is saved, so rates another tab saved for other kinds stay.
   function setRate(kind: SourceKind, value: number) {
     update((latest) => ({ ...latest, settings: { ...latest.settings, rates: { ...latest.settings.rates, [kind]: value } } }));
@@ -59,5 +66,5 @@ export function createSettings(storage: Pick<Storage, "getItem" | "setItem"> = {
   }
 
   const saveTarget = (target: Target | null) => update((latest) => ({ ...latest, target }));
-  return { live, saved, set, setRate, saveFilterEdit, saveTarget };
+  return { live, saved, set, setRate, replaceMarketKey, saveFilterEdit, saveTarget };
 }

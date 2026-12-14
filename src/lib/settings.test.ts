@@ -220,6 +220,31 @@ for (const source of ["empty", "legacy"]) {
   });
 }
 
+test("a fallback market replaces the saved key only while that key is still the invalid one", () => {
+  savedElsewhere(parsePrefs(SEED).settings, { marketKey: "eu-2-999" });
+  const stale = createSettings(storage);
+  writes.length = 0;
+
+  stale.replaceMarketKey("eu-2-999", "eu-2-111");
+
+  expect(writes).toHaveLength(1);
+  expect(JSON.parse(store.get("settings") ?? "null").marketKey).toBe("eu-2-111");
+  expect(stale.live.marketKey).toBe("eu-2-111");
+});
+
+test("a late fallback market keeps the key another tab saved meanwhile", () => {
+  savedElsewhere(parsePrefs(SEED).settings, { marketKey: "eu-2-999" });
+  const stale = createSettings(storage);
+  const newer = savedElsewhere(parsePrefs(SEED).settings, { marketKey: "eu-2-113" });
+  writes.length = 0;
+
+  stale.replaceMarketKey("eu-2-999", "eu-2-111");
+
+  expect(writes).toEqual([]);
+  expect(store.get("settings")).toBe(newer);
+  expect(stale.live.marketKey).toBe("eu-2-111");
+});
+
 test("a rate edit saves only that kind's rate and keeps the rates another tab saved", () => {
   const before = JSON.parse(savedElsewhere({ ...parsePrefs(SEED).settings, rates: { mob: 75, herb: 90, ore: 75, fish: 240, pool: 20 } }));
 

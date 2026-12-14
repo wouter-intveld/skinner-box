@@ -8,7 +8,7 @@ export interface LoadedPrices {
   book: PriceBook;
 }
 
-/** The latest settled outcome of the market list; `ready` with no markets means tk.gg lists no houses. */
+/** The latest settled outcome of the market list. */
 export type MarketList = { status: "loading" } | { status: "failed"; message: string } | { status: "ready"; markets: Market[] };
 
 const requestId = (key: string, houses: string[]) => `${key}:${houses.join()}`;
@@ -19,6 +19,8 @@ export class MarketPrices {
   retrying = $state(false);
   readonly markets = $derived(this.list.status === "ready" ? this.list.markets : undefined);
   readonly groups = $derived(marketGroups(this.markets ?? []));
+  /** The list arrived but offers nothing to select, because it is empty or every house is in an unsupported region or ruleset. */
+  readonly noMarkets = $derived(this.markets !== undefined && this.groups.length === 0);
   readonly #labels = $derived(new Map(this.groups.flatMap((g) => g.options.map((o) => [o.key, o.label]))));
   #listRequest = 0;
 

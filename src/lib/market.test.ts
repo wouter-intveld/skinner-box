@@ -96,6 +96,26 @@ test("a failed list followed by an empty one shows that no houses are listed", a
   expect(m.list).toEqual({ status: "ready", markets: [] });
 });
 
+test("a list with only unsupported regions or rulesets has no markets, like an empty one", async () => {
+  const m = new MarketPrices();
+  expect(m.noMarkets).toBe(false);
+  let list = m.loadMarkets();
+  (await net.next("/markets")).answer({ houses: [house("kr-2-1", 2), house("eu-2-900", 9)] });
+  await list;
+  expect(m.markets).toHaveLength(2);
+  expect(m.noMarkets).toBe(true);
+
+  list = m.loadMarkets();
+  (await net.next("/markets")).answer({ houses: [] });
+  await list;
+  expect(m.noMarkets).toBe(true);
+
+  list = m.loadMarkets();
+  (await net.next("/markets")).answer(MARKETS);
+  await list;
+  expect(m.noMarkets).toBe(false);
+});
+
 test("an older market list response arriving last is ignored", async () => {
   const m = new MarketPrices();
   const older = m.loadMarkets();

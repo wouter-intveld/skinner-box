@@ -62,7 +62,7 @@
     "unavailable-zone": "The chosen zone is not among these results, so the best zone is shown.",
   };
 
-  const { live, saved, set, setRate, saveFilterEdit, saveTarget } = createSettings();
+  const { live, saved, set, setRate, replaceMarketKey, saveFilterEdit, saveTarget } = createSettings();
   let highlight: string | undefined = $state();
 
   // Links and history decide what this tab shows; only deliberate edits below also change saved preferences.
@@ -92,11 +92,11 @@
     (e) => (loadError = errorText(e)),
   );
 
-  // A saved key can outlive its house; without any listed house the saved key stays for when they return.
+  // A saved key can outlive its house; without any selectable house the saved key stays for when they return.
   async function loadMarkets() {
     const markets = await market.loadMarkets();
     const key = markets && validMarketKey(live.marketKey, markets, DEFAULT_MARKET);
-    if (key && key !== live.marketKey) set("marketKey", key);
+    if (key && key !== live.marketKey) replaceMarketKey(live.marketKey, key);
   }
   loadMarkets();
 
@@ -104,7 +104,7 @@
     market.load(live.marketKey);
   });
   const listError = $derived(market.list.status === "failed" ? market.list.message : undefined);
-  const noHouses = $derived(market.markets?.length === 0);
+  const noHouses = $derived(market.noMarkets);
   const loaded = $derived(market.loaded);
   // Loaded prices stay hidden while tk.gg lists no houses, so nothing may claim they are shown then.
   const book = $derived(noHouses ? undefined : loaded?.book);
