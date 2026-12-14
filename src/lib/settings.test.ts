@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { encodeFarmQuery, parseFarmQuery } from "./farmView";
+import { encodeFarmQuery, parseFarmQuery, type RankedView } from "./farmView";
 import { Navigation, editFilter, savedView, withKind, type HistoryPort } from "./navigation.svelte";
 import { parsePrefs } from "./prefs";
 import { priceZones, zoneYields } from "./scoring";
@@ -127,7 +127,7 @@ test("switching kind uses the latest saved levels even without a local filter ed
   const herbs = parseFarmQuery("?kind=herb&skill=150")?.view;
   if (herbs?.view !== "ranked") throw new Error("expected herbs");
   savedElsewhere({ kind: "herb", minLevel: 20, maxLevel: 40 });
-  expect(encodeFarmQuery(withKind(herbs, "mob", tab.saveFilterEdit({ kind: "mob" })))).toBe(SAVED);
+  expect(encodeFarmQuery(withKind(herbs, "mob", tab.saveKind("mob")))).toBe(SAVED);
   expect(reads).toBe(1);
 });
 
@@ -193,8 +193,8 @@ test("switching Herbs to Mobs restores the accepted saved range", () => {
   const linked = parseFarmQuery("?kind=mob&min=1&max=30&elites=0")?.view;
   if (linked?.view !== "ranked") throw new Error("expected a ranked link");
   acceptLowerMaximum();
-  const herbs = withKind(linked, "herb", tab.saveFilterEdit({ kind: "herb" }));
-  const mobs = withKind(herbs, "mob", tab.saveFilterEdit({ kind: "mob" }));
+  const herbs = withKind(linked, "herb", tab.saveKind("herb"));
+  const mobs = withKind(herbs, "mob", tab.saveKind("mob"));
   expect(encodeFarmQuery(mobs)).toBe(SAVED);
   expect(parseFarmQuery(SAVED)).toEqual({ view: mobs, notices: [] });
 });
@@ -243,6 +243,70 @@ test("a late fallback market keeps the key another tab saved meanwhile", () => {
   expect(writes).toEqual([]);
   expect(store.get("settings")).toBe(newer);
   expect(stale.live.marketKey).toBe("eu-2-111");
+});
+
+type Kind = Parameters<typeof withKind>[1];
+const ranked = (search: string) => {
+  const parsed = parseFarmQuery(search)?.view;
+  if (parsed?.view !== "ranked") throw new Error(`expected a ranked link: ${search}`);
+  return parsed;
+};
+/** What a kind tab does in the app: the saved settings and the view change in one step. */
+const switchKind = (view: RankedView, kind: Kind) => withKind(view, kind, tab.saveKind(kind));
+/** The saved settings as the filters a ranked view shows. */
+function savedFilter() {
+  const { rates: _, ...filter } = tab.saved().settings;
+  return filter;
+}
+
+test("Fishing 375, then Herbs, then Herbalism 225 saves herbs at 225 and never fishing at 225", () => {
+  savedElsewhere({ ...parsePrefs(SEED).settings, kind: "fish", skill: 375 }, { target: null });
+  let shown = switchKind(ranked("?kind=fish&skill=375"), "herb");
+  expect(shown.filter).toMatchObject({ kind: "herb", skill: 300 });
+  expect(savedFilter()).toEqual(shown.filter);
+
+  const filter = editFilter(shown.filter, { skill: 225 });
+  if (!filter) throw new Error("expected a valid edit");
+  tab.saveFilterEdit({ skill: 225 });
+  shown = { ...shown, filter };
+
+  expect(savedFilter()).toEqual(shown.filter);
+  expect(tab.saved().settings).toMatchObject({ kind: "herb", skill: 225 });
+  expect(writes.map((w) => JSON.parse(w).settings).filter((s) => s.kind === "fish" && s.skill === 225)).toEqual([]);
+});
+
+for (const [kind, skill] of [["herb", 300], ["ore", 300], ["mob", 300], ["pool", 375]] as const) {
+  test(`switching Fishing 375 to ${kind} saves the skill the view shows, ${skill}`, () => {
+    savedElsewhere({ ...parsePrefs(SEED).settings, kind: "fish", skill: 375 }, { target: null });
+    const shown = switchKind(ranked("?kind=fish&skill=375"), kind);
+    expect(shown.filter).toMatchObject({ kind, skill });
+    expect(savedFilter()).toEqual(shown.filter);
+    expect(writes).toHaveLength(1);
+  });
+}
+
+test("a kind change from an opened link starts the saved settings from the latest stored ones", () => {
+  const { nav } = openTarget("?kind=herb&skill=150");
+  nav.setWorld(world);
+  savedElsewhere({ ...parsePrefs(SEED).settings, kind: "fish", skill: 375, minLevel: 20, maxLevel: 40 });
+  const shown = switchKind(nav.view as RankedView, "ore");
+  expect(shown.filter).toMatchObject({ kind: "ore", skill: 150, minLevel: 20, maxLevel: 40 });
+  expect(tab.saved().settings).toMatchObject({ kind: "ore", skill: 300, minLevel: 20, maxLevel: 40 });
+});
+
+test("a kind change reads settings another tab saved after the previous step", () => {
+  savedElsewhere({ ...parsePrefs(SEED).settings, kind: "herb", skill: 150 }, { target: null });
+  const herbs = switchKind(ranked("?kind=fish&skill=150"), "herb");
+  savedElsewhere({ ...parsePrefs(SEED).settings, kind: "pool", skill: 390 }, { target: null });
+  const ore = switchKind(herbs, "ore");
+  expect(ore.filter).toMatchObject({ kind: "ore", skill: 150 });
+  expect(tab.saved().settings).toMatchObject({ kind: "ore", skill: 300 });
+});
+
+test("an out-of-range saved skill falls back to its default before the kind change saves", () => {
+  savedElsewhere({ ...parsePrefs(SEED).settings, kind: "fish", skill: 999 }, { target: null });
+  switchKind(ranked("?kind=fish&skill=300"), "herb");
+  expect(JSON.parse(store.get("settings") ?? "null").settings).toMatchObject({ kind: "herb", skill: 300 });
 });
 
 test("a rate edit saves only that kind's rate and keeps the rates another tab saved", () => {

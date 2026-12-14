@@ -1,5 +1,5 @@
 import type { FarmFilter } from "./farmView";
-import { fitsSaved } from "./navigation.svelte";
+import { fitsSaved, forKind } from "./navigation.svelte";
 import { parsePrefs, type Prefs } from "./prefs";
 import type { Target } from "./target";
 import type { SourceKind } from "./world";
@@ -65,6 +65,8 @@ export function createSettings(storage: Pick<Storage, "getItem" | "setItem"> = {
       : latest);
   }
 
+  // A kind change always saves, with the skill clamped the way the view clamps it, so later skill edits land in the new kind.
+  const saveKind = (kind: SourceKind) => update((latest) => ({ ...latest, settings: forKind(latest.settings, kind) }));
   const saveTarget = (target: Target | null) => update((latest) => ({ ...latest, target }));
-  return { live, saved, set, setRate, replaceMarketKey, saveFilterEdit, saveTarget };
+  return { live, saved, set, setRate, replaceMarketKey, saveFilterEdit, saveKind, saveTarget };
 }

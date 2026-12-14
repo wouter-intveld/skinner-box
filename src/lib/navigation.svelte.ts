@@ -64,6 +64,10 @@ export function targetView(target: Target, prefs: Pick<Prefs, "targetSort" | "ta
     : { view: "mob", id: target.id, zone: null };
 }
 
+/** Filters moved to another kind. Fishing skill can exceed what herbalism and mining reach, so it is clamped. */
+export const forKind = <F extends FarmFilter>(filter: F, kind: SourceKind): F =>
+  ({ ...filter, kind, skill: Math.min(filter.skill, skillLimit(kind).max) });
+
 export const savedView = (prefs: Prefs): FarmView => (prefs.target ? targetView(prefs.target, prefs) : rankedView(prefs.settings));
 
 /**
@@ -75,9 +79,7 @@ export function withKind(view: RankedView, kind: SourceKind, prefs: Prefs): Rank
   const f = view.filter;
   if (f.kind === kind) return view;
   const current = f.kind === "mob" ? { minLevel: f.minLevel, maxLevel: f.maxLevel, elites: f.elites } : { skill: f.skill };
-  const merged = { ...rankedView(prefs.settings).filter, ...current, kind };
-  // Fishing skill can exceed what herbalism and mining reach.
-  const filter = { ...merged, skill: Math.min(merged.skill, skillLimit(kind).max) };
+  const filter = forKind({ ...rankedView(prefs.settings).filter, ...current }, kind);
   return withRank({ view: "ranked", filter, zone: null }, rankMode(view));
 }
 

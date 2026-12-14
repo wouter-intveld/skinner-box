@@ -62,7 +62,7 @@
     "unavailable-zone": "The chosen zone is not among these results, so the best zone is shown.",
   };
 
-  const { live, saved, set, setRate, replaceMarketKey, saveFilterEdit, saveTarget } = createSettings();
+  const { live, saved, set, setRate, replaceMarketKey, saveFilterEdit, saveKind, saveTarget } = createSettings();
   let highlight: string | undefined = $state();
 
   // Links and history decide what this tab shows; only deliberate edits below also change saved preferences.
@@ -226,7 +226,7 @@
 
   function switchKind(kind: SourceKind) {
     if (view?.view !== "ranked" || view.filter.kind === kind) return;
-    nav.go(withKind(view, kind, saveFilterEdit({ kind })));
+    nav.go(withKind(view, kind, saveKind(kind)));
   }
 
   function edit(change: Partial<FarmFilter>) {
