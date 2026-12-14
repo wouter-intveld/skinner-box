@@ -5,11 +5,9 @@ import {
   fetchMarkets,
   fetchPrices,
   marketGroups,
-  mergePriceBooks,
   toPriceBook,
   type Market,
   type Overview,
-  type PriceBook,
   resolveHouses,
   validMarketKey,
 } from "./prices";
@@ -31,14 +29,15 @@ test("reads prices by field name and derives the average sale price", () => {
   expect(book.prices.get(2)).toEqual({ ask: 900, vol24: 0, sold24: 0 });
 });
 
-const book = (snapshot: number, prices: [number, number, number, number][]): PriceBook => ({
-  snapshot,
-  prices: new Map(prices.map(([id, ask, sold24, vol24]) => [id, { ask, sold24, vol24 }])),
-  icons: new Map(),
+/** A house overview from rows of [id, ask, average sale price, 24h volume]. */
+const houseOverview = (t: number, rows: [number, number, number, number][]): Overview => ({
+  t,
+  f: ["ask", "vol24", "value24"],
+  items: rows.map(([id, ask, sold24, vol24]) => ({ id, icon: null, o: [ask, vol24, sold24 * vol24] })),
 });
 
 test("merging houses adds volume, weights the sale price and keeps the cheapest listing", () => {
-  const merged = mergePriceBooks([book(20, [[1, 500, 400, 10]]), book(10, [[1, 300, 1000, 30], [2, 50, 0, 0]])]);
+  const merged = toPriceBook(houseOverview(20, [[1, 500, 400, 10]]), houseOverview(10, [[1, 300, 1000, 30], [2, 50, 0, 0]]));
   expect(merged.snapshot).toBe(10);
   expect(merged.prices.get(1)).toEqual({ ask: 300, vol24: 40, sold24: 850 });
   expect(merged.prices.get(2)).toEqual({ ask: 50, vol24: 0, sold24: 0 });
@@ -295,6 +294,41 @@ describe("fetchJson", () => {
       expect((await prices()).prices.get(1)).toEqual({ ask: 500, vol24: 4, sold24: 450 });
       expect(calls).toBe(1);
       expect(await entries.get(PRICES)!.json()).toEqual(valid);
+    });
+
+    describe("all houses", () => {
+      const serve = (bodies: Record<string, unknown>) => {
+        globalThis.fetch = (async (url: string) => new Response(JSON.stringify(bodies[url]))) as unknown as typeof fetch;
+      };
+      const listed = { t: 2000, f: ["ask", "vol24", "value24"], items: [{ id: 2589, icon: "linen.jpg", o: [1000, 0, 0] }] };
+      // Fields in another order, so the merge must read them by name.
+      const soldOut = {
+        t: 1500,
+        f: ["value24", "ask", "vol24"],
+        items: [
+          { id: 2589, icon: null, o: [12000, null, 24] },
+          { id: 7, icon: null, o: [300, null, 3] },
+        ],
+      };
+
+      test("keeps the sales of a sold-out house and the ask of a listing house", async () => {
+        serve({ [`${API}/m/eu-2-110`]: listed, [`${API}/m/eu-2-113`]: soldOut });
+        const book = await fetchPrices(["eu-2-110", "eu-2-113"]);
+        expect(book.prices.get(2589)).toEqual({ ask: 1000, vol24: 24, sold24: 500 });
+        expect(book.snapshot).toBe(1500);
+        expect(book.icons.get(2589)).toBe("linen.jpg");
+      });
+
+      test("leaves out an item that no house lists", async () => {
+        const alsoSoldOut = { ...listed, items: [{ id: 7, icon: null, o: [null, 1, 100] }] };
+        serve({ [`${API}/m/eu-2-110`]: alsoSoldOut, [`${API}/m/eu-2-113`]: soldOut });
+        expect((await fetchPrices(["eu-2-110", "eu-2-113"])).prices.has(7)).toBe(false);
+      });
+
+      test("a single house leaves out its sold-out items", async () => {
+        serve({ [`${API}/m/eu-2-113`]: soldOut });
+        expect((await fetchPrices(["eu-2-113"])).prices.size).toBe(0);
+      });
     });
 
     const house = { key: "eu-2-111", region: "eu", grp: 2, faction: "alliance", listings: 1, sold: 1, snapshot: null };

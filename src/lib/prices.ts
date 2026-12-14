@@ -181,32 +181,7 @@ export function marketGroups(markets: Market[]): MarketGroup[] {
 
 export async function fetchPrices(keys: string[]): Promise<PriceBook> {
   const overviews = await Promise.all(keys.map((key) => fetchJson(`${API}/m/${key}`, `tk.gg prices for ${key}`, parseOverview)));
-  return mergePriceBooks(overviews.map(toPriceBook));
-}
-
-// Houses of one world compete for the same buyers, so volumes add up, the
-// average sale price is weighted by volume and the cheapest listing sets the ask.
-export function mergePriceBooks(books: PriceBook[]): PriceBook {
-  if (books.length === 1) return books[0];
-  const totals = new Map<number, { ask: number; vol24: number; value24: number }>();
-  for (const book of books) {
-    for (const [id, p] of book.prices) {
-      const t = totals.get(id) ?? { ask: Infinity, vol24: 0, value24: 0 };
-      t.ask = Math.min(t.ask, p.ask);
-      t.vol24 += p.vol24;
-      t.value24 += p.sold24 * p.vol24;
-      totals.set(id, t);
-    }
-  }
-  const prices = new Map<number, MarketPrice>();
-  for (const [id, t] of totals) {
-    prices.set(id, { ask: t.ask, vol24: t.vol24, sold24: t.vol24 > 0 ? Math.round(t.value24 / t.vol24) : 0 });
-  }
-  return {
-    snapshot: Math.min(...books.map((b) => b.snapshot)),
-    prices,
-    icons: new Map(books.flatMap((b) => [...b.icons])),
-  };
+  return toPriceBook(...overviews);
 }
 
 /**
@@ -280,16 +255,30 @@ async function download(url: string, what: string): Promise<Response> {
   return res;
 }
 
-export function toPriceBook(overview: Overview): PriceBook {
-  const at = Object.fromEntries(overview.f.map((name, i) => [name, i]));
-  const prices = new Map<number, MarketPrice>();
+/**
+ * The prices of one house, or of every house of one world. Houses of one world compete for the
+ * same buyers, so 24h volumes and sale values add up, the average sale price is weighted by
+ * volume and the cheapest listing sets the ask. A sold-out house still adds its sales, but an
+ * item counts only while at least one house lists it.
+ */
+export function toPriceBook(...overviews: Overview[]): PriceBook {
+  const totals = new Map<number, { ask: number | null; vol24: number; value24: number }>();
   const icons = new Map<number, string>();
-  for (const { id, icon, o } of overview.items) {
-    if (icon) icons.set(id, icon);
-    const ask = o[at.ask];
-    if (ask === null) continue;
-    const vol24 = o[at.vol24] ?? 0;
-    prices.set(id, { ask, vol24, sold24: vol24 > 0 ? Math.round((o[at.value24] ?? 0) / vol24) : 0 });
+  for (const { f, items } of overviews) {
+    const at = Object.fromEntries(f.map((name, i) => [name, i]));
+    for (const { id, icon, o } of items) {
+      if (icon) icons.set(id, icon);
+      const t = totals.get(id) ?? { ask: null, vol24: 0, value24: 0 };
+      const ask = o[at.ask];
+      if (ask !== null && (t.ask === null || ask < t.ask)) t.ask = ask;
+      t.vol24 += o[at.vol24] ?? 0;
+      t.value24 += o[at.value24] ?? 0;
+      totals.set(id, t);
+    }
   }
-  return { snapshot: overview.t ?? 0, prices, icons };
+  const prices = new Map<number, MarketPrice>();
+  for (const [id, { ask, vol24, value24 }] of totals) {
+    if (ask !== null) prices.set(id, { ask, vol24, sold24: vol24 > 0 ? Math.round(value24 / vol24) : 0 });
+  }
+  return { snapshot: Math.min(...overviews.map((o) => o.t ?? 0)), prices, icons };
 }

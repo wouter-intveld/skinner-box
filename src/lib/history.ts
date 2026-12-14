@@ -62,7 +62,7 @@ export function dailyPoints(r: ItemHistoryResponse): PricePoint[] {
   }));
 }
 
-// Houses of one world are one market (see mergePriceBooks): per time slot the
+// Houses of one world are one market (see toPriceBook): per time slot the
 // cheapest ask wins, volumes add up and the sale price is weighted by volume.
 export function mergeHistories(histories: PricePoint[][], step: number): PricePoint[] {
   if (histories.length === 1) return histories[0];
