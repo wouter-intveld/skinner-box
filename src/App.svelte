@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import FarmActions from "./lib/FarmActions.svelte";
   import FavoritesMenu from "./lib/FavoritesMenu.svelte";
   import LootTable from "./lib/LootTable.svelte";
@@ -19,6 +20,7 @@
   import { DEFAULT_MARKET, LIMITS } from "./lib/prefs";
   import { validMarketKey } from "./lib/prices";
   import { itemYields, priceZones, sourceShares, sourceValuer, zoneYields, type ZoneResult } from "./lib/scoring";
+  import { SESSION_PRESETS, forSession, formatCount, parseMinutes } from "./lib/session";
   import { prefs, savePrefs } from "./lib/settings.svelte";
   import type { Target, TargetSort } from "./lib/target";
   import { sourceKey, type SourceKind, type World } from "./lib/world";
@@ -154,6 +156,43 @@
     input.value = String(value);
   }
 
+  const minutes = $derived(prefs.sessionMinutes);
+  let customSession = $state(!SESSION_PRESETS.includes(prefs.sessionMinutes));
+  let sessionError: string | undefined = $state();
+  let customInput: HTMLInputElement | undefined = $state();
+
+  function chooseSession(m: number) {
+    prefs.sessionMinutes = m;
+    customSession = false;
+    sessionError = undefined;
+  }
+
+  async function openCustom() {
+    customSession = true;
+    await tick();
+    customInput?.select();
+  }
+
+  // Typed minutes apply on Enter or blur; rejected input keeps the last valid length until fixed or Escape.
+  function commitSession(input: HTMLInputElement) {
+    const m = parseMinutes(input.value);
+    if (m === undefined) {
+      sessionError = `Enter whole minutes from ${LIMITS.sessionMinutes.min} to ${LIMITS.sessionMinutes.max}`;
+      return;
+    }
+    sessionError = undefined;
+    prefs.sessionMinutes = m;
+    input.value = String(m);
+  }
+
+  function sessionKey(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+    if (e.key === "Enter") commitSession(e.currentTarget);
+    else if (e.key === "Escape") {
+      e.currentTarget.value = String(prefs.sessionMinutes);
+      sessionError = undefined;
+    }
+  }
+
   const age = (t: number) => `${Math.max(0, Math.round((Date.now() - t) / 60000))} min ago`;
 </script>
 
@@ -213,6 +252,35 @@
     {settings.actionsPerHour} {view && view.view !== "ranked" ? "kills or nodes" : verb}/hour
     <input type="range" min={LIMITS.actionsPerHour.min} max={LIMITS.actionsPerHour.max} step={LIMITS.actionsPerHour.step} bind:value={settings.actionsPerHour} />
   </label>
+  <div class="session">
+    <span id="session-label">Session</span>
+    <div class="tabs" role="radiogroup" aria-labelledby="session-label">
+      {#each SESSION_PRESETS as m (m)}
+        {@const on = !customSession && minutes === m}
+        <button role="radio" aria-checked={on} class:active={on} onclick={() => chooseSession(m)}>{m} min</button>
+      {/each}
+      <button role="radio" aria-checked={customSession} class:active={customSession} onclick={openCustom}>Custom</button>
+    </div>
+    {#if customSession}
+      <label>
+        <input
+          bind:this={customInput}
+          type="number"
+          min={LIMITS.sessionMinutes.min}
+          max={LIMITS.sessionMinutes.max}
+          step={LIMITS.sessionMinutes.step}
+          value={minutes}
+          aria-label="Custom session length in minutes"
+          aria-invalid={sessionError ? "true" : undefined}
+          aria-describedby={sessionError ? "session-error" : undefined}
+          onkeydown={sessionKey}
+          onblur={(e) => commitSession(e.currentTarget)}
+        />
+        min
+      </label>
+    {/if}
+    {#if sessionError}<small id="session-error" class="invalid" role="alert">{sessionError}</small>{/if}
+  </div>
 </section>
 
 {#snippet retryList()}
@@ -272,6 +340,7 @@
       {view}
       back={nav.back}
       actionsPerHour={settings.actionsPerHour}
+      sessionMinutes={minutes}
       {targetHref}
       ongo={(next) => nav.go(next)}
       onback={backToZones}
@@ -301,11 +370,19 @@
             <h2>{detail.zone.name}</h2>
             <FarmActions {view} ongo={(next) => nav.go(next)} />
           </div>
-          <div class="stats">
-            <div><span>Per hour</span><strong><Money copper={detail.goldPerHour} /></strong></div>
-            <div><span>Per {verb === "kills" ? "kill" : "node"}</span><strong><Money copper={detail.goldPerHour / settings.actionsPerHour} /></strong></div>
-            {#if detail.coinPerHour > 0}<div><span>Of which coin</span><strong><Money copper={detail.coinPerHour} /></strong></div>{/if}
-            <div><span>Spawns</span><strong>{detail.spawns}</strong></div>
+          <div class="figures">
+            <div class="stats">
+              <div><span>Per hour</span><strong><Money copper={detail.goldPerHour} /></strong></div>
+              <div><span>Per {verb === "kills" ? "kill" : "node"}</span><strong><Money copper={detail.goldPerHour / settings.actionsPerHour} /></strong></div>
+              {#if detail.coinPerHour > 0}<div><span>Of which coin</span><strong><Money copper={detail.coinPerHour} /></strong></div>{/if}
+              <div><span>Spawns</span><strong>{detail.spawns}</strong></div>
+            </div>
+            <div class="stats expected">
+              <span class="period">Expected in {minutes} min</span>
+              <div><span>Earnings</span><strong><Money copper={forSession(detail.goldPerHour, minutes)} /></strong></div>
+              {#if detail.coinPerHour > 0}<div><span>Of which coin</span><strong><Money copper={forSession(detail.coinPerHour, minutes)} /></strong></div>{/if}
+              <div><span>{verb === "kills" ? "Kills" : "Nodes"}</span><strong>{formatCount(forSession(settings.actionsPerHour, minutes))}</strong></div>
+            </div>
           </div>
         </div>
 
@@ -318,6 +395,7 @@
             <LootTable
               items={detailItems}
               {icons}
+              {minutes}
               target={{ href: (id) => targetHref({ kind: "item", id }), onselect: (id) => chooseTarget({ kind: "item", id }) }}
             />
             <h3>{view.filter.kind === "mob" ? "Mobs" : "Nodes"} here</h3>
@@ -419,6 +497,21 @@
   .check input {
     accent-color: var(--gold);
   }
+  .session {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+  .session .tabs button {
+    padding: 0.3rem 0.7rem;
+  }
+  .tabs button:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+  }
   .tabs {
     display: flex;
     background: var(--bg);
@@ -489,13 +582,28 @@
   .stats strong {
     font-size: 1.15rem;
   }
+  .figures {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .expected div {
+    background: none;
+    border: 1px solid var(--line);
+  }
+  .stats .period {
+    align-self: center;
+    min-width: 7.5rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
 
   .empty,
   .error {
     padding: 3rem 2rem;
     color: var(--muted);
   }
-  .error {
+  .error,
+  .invalid {
     color: #ff6b6b;
   }
   .banner {
@@ -542,6 +650,9 @@
     }
     .rate {
       margin-left: 0;
+    }
+    .stats .period {
+      flex-basis: 100%;
     }
   }
 </style>

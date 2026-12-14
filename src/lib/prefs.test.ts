@@ -11,6 +11,7 @@ test("starts from defaults without saved data", () => {
     target: null,
     targetSort: "spawns",
     targetMobs: false,
+    sessionMinutes: 60,
   });
 });
 
@@ -25,6 +26,7 @@ test("valid saved preferences survive a save and load round trip", () => {
     target: { kind: "mob", id: 1234 },
     targetSort: "rate",
     targetMobs: true,
+    sessionMinutes: 45,
   };
   expect(parsePrefs(JSON.stringify(saved))).toEqual(saved);
   expect(parsePrefs(JSON.stringify(parsePrefs(JSON.stringify(saved))))).toEqual(saved);
@@ -59,6 +61,15 @@ test("a reversed level range resets both levels", () => {
   // The saved minimum is valid on its own but lies above the default maximum it is paired with.
   expect(withSettings({ minLevel: 62, maxLevel: "x" })).toMatchObject({ minLevel: 50, maxLevel: 60 });
   expect(withSettings({ minLevel: 10, maxLevel: 999 })).toMatchObject({ minLevel: 10, maxLevel: 60 });
+});
+
+test("keeps saved session minutes within the limits and falls back to 60 otherwise", () => {
+  const minutes = (sessionMinutes: unknown) => parsePrefs(JSON.stringify({ sessionMinutes })).sessionMinutes;
+  expect(minutes(LIMITS.sessionMinutes.min)).toBe(1);
+  expect(minutes(LIMITS.sessionMinutes.max)).toBe(1440);
+  expect(minutes(17)).toBe(17);
+  expect(parsePrefs("{}").sessionMinutes).toBe(60);
+  for (const bad of [1.5, 0, -3, 1441, "45", null, true]) expect(minutes(bad)).toBe(60);
 });
 
 test("migrates a numeric target from older saved data to an item target", () => {

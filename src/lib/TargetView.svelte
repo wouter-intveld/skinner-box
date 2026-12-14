@@ -14,6 +14,7 @@
   import { isPlainClick, type RankedView, type TargetFarmView } from "./navigation.svelte";
   import type { PriceBook } from "./prices";
   import { itemYields, sourceLoot, sourceValuer } from "./scoring";
+  import { forSession, formatCount } from "./session";
   import { itemSources, mobZones, targetZones, type Target, type TargetSort } from "./target";
   import { UNKNOWN_ICON, wowheadUrl } from "./urls";
   import { QUALITY_COLORS, sourceKey, type Mob, type World } from "./world";
@@ -25,6 +26,7 @@
     view,
     back,
     actionsPerHour,
+    sessionMinutes,
     targetHref,
     ongo,
     onback,
@@ -40,6 +42,8 @@
     /** The ranked view Back to zones opens. */
     back: RankedView;
     actionsPerHour: number;
+    /** Session length for the expected quantity; display only. */
+    sessionMinutes: number;
     targetHref: (target: Target) => string;
     /** Opens a zone pin or the automatic choice of this target. */
     ongo: (view: FarmView) => void;
@@ -103,6 +107,13 @@
   );
   const ranks = $derived(new Map((detail?.sources ?? []).slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
 
+  const sessionActions = $derived(forSession(actionsPerHour, sessionMinutes));
+  const actionNoun = $derived.by(() => {
+    const mobs = detail?.sources.filter((s) => s.source.kind === "mob").length ?? 0;
+    if (mobs === 0) return "nodes";
+    return mobs === detail?.sources.length ? "kills" : "kills or nodes";
+  });
+
   function follow(e: MouseEvent, go: () => void) {
     if (!isPlainClick(e)) return;
     e.preventDefault();
@@ -156,6 +167,18 @@
   {:else}
     <Workspace>
       {#snippet side()}
+        <p class="expected">
+          <span class="label">Expected in {sessionMinutes} min</span>
+          {#if mob}
+            <span><strong>{formatCount(sessionActions)}</strong> planned kills of {mob.name}</span>
+          {:else if item}
+            <span>
+              <strong>{formatCount(forSession(detail.perAction * actionsPerHour, sessionMinutes))}</strong> {item.name} on average from
+              {formatCount(sessionActions)} {actionNoun} in {detail.zone.name}
+            </span>
+            <small>Drops are random: an average, not a guarantee.</small>
+          {/if}
+        </p>
         <h3>Zones · {zones.length}</h3>
         <ol class="zones">
           {#each zones as z, i (z.zone.id)}
@@ -208,6 +231,7 @@
           <LootTable
             items={mobDrops}
             icons={book.icons}
+            minutes={sessionMinutes}
             target={{ href: (id) => targetHref({ kind: "item", id }), onselect: (id) => ontarget({ kind: "item", id }) }}
           />
         {/if}
@@ -253,6 +277,22 @@
     display: flex;
     align-items: center;
     gap: 0.8rem;
+  }
+  .expected {
+    display: grid;
+    gap: 0.2rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    font-size: 0.9rem;
+  }
+  .expected strong {
+    font-size: 1.15rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .expected small {
+    color: var(--muted);
+    font-size: 0.75rem;
   }
   .mob-pin {
     display: block;

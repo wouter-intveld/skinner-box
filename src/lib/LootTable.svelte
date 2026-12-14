@@ -3,6 +3,7 @@
   import Money from "./Money.svelte";
   import type { ItemYield } from "./scoring";
   import { isPlainClick } from "./navigation.svelte";
+  import { forSession, formatCount } from "./session";
   import { hideTip, moveTip, showTip } from "./tooltip.svelte";
   import { UNKNOWN_ICON, wowheadUrl } from "./urls";
   import { QUALITY_COLORS } from "./world";
@@ -10,10 +11,13 @@
   let {
     items,
     icons,
+    minutes,
     target,
   }: {
     items: ItemYield[];
     icons: Map<number, string>;
+    /** Session length of the second line under each hourly figure. */
+    minutes: number;
     /** Gives each row a link to the item's target farm. */
     target?: { href: (id: number) => string; onselect: (id: number) => void };
   } = $props();
@@ -28,6 +32,7 @@
 
 <div class="scroll">
 <table>
+  <caption>Second line: expected in {minutes} min</caption>
   <thead>
   <tr>
     <th>Item</th>
@@ -59,7 +64,7 @@
             {/if}
           </span>
         </td>
-        <td class="num">{rate(it.perHour)}</td>
+        <td class="num">{rate(it.perHour)}<small class="session">{formatCount(forSession(it.perHour, minutes))}</small></td>
         <td
           class="num"
           class:muted={it.sold === 0}
@@ -69,7 +74,10 @@
         >
           <Money copper={it.each} />
         </td>
-        <td class="num"><Money copper={it.goldPerHour} /></td>
+        <td class="num">
+          <Money copper={it.goldPerHour} />
+          <small class="session"><Money copper={forSession(it.goldPerHour, minutes)} /></small>
+        </td>
       </tr>
     {/each}
   </tbody>
@@ -83,6 +91,18 @@
   table {
     width: 100%;
     border-collapse: collapse;
+  }
+  caption {
+    caption-side: top;
+    text-align: left;
+    padding: 0 0.5rem 0.2rem;
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+  .session {
+    display: block;
+    color: var(--muted);
+    font-size: 0.75rem;
   }
   th {
     white-space: nowrap;

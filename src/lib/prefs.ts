@@ -8,6 +8,8 @@ export interface Prefs {
   target: Target | null;
   targetSort: TargetSort;
   targetMobs: boolean;
+  /** Session length for the expected yields; display only, never part of scoring, links or favorites. */
+  sessionMinutes: number;
 }
 
 export const DEFAULT_MARKET = "eu-2-111";
@@ -23,6 +25,7 @@ export const LIMITS = {
   level: { min: 1, max: 63, step: 1 },
   skill: { min: 0, max: 300, step: 5 },
   actionsPerHour: { min: 5, max: 200, step: 5 },
+  sessionMinutes: { min: 1, max: 1440, step: 1 },
 } satisfies Record<string, Limit>;
 
 export const DEFAULT_SETTINGS: Settings = { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false, actionsPerHour: 60 };
@@ -30,6 +33,7 @@ const KINDS: SourceKind[] = ["mob", "herb", "ore"];
 export const SORTS: TargetSort[] = ["spawns", "rate"];
 export const DEFAULT_TARGET_SORT: TargetSort = "spawns";
 export const DEFAULT_TARGET_MOBS = false;
+export const DEFAULT_SESSION_MINUTES = 60;
 
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -78,5 +82,6 @@ export function parsePrefs(raw: string | null): Prefs {
     target: parseTarget(p.target),
     targetSort: oneOf(p.targetSort, SORTS, DEFAULT_TARGET_SORT),
     targetMobs: typeof p.targetMobs === "boolean" ? p.targetMobs : DEFAULT_TARGET_MOBS,
+    sessionMinutes: within(p.sessionMinutes, LIMITS.sessionMinutes) ? p.sessionMinutes : DEFAULT_SESSION_MINUTES,
   };
 }

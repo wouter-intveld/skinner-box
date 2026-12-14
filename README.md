@@ -42,7 +42,7 @@ The address bar always describes the farm on screen, so a link, a refresh, a new
 
 Add `&zone=618` to any link to pin that zone. Without `zone`, the view follows the best result as prices change; **Follow top result** removes a pin. When a link names an item or mob Skinner Box does not know, it shows the default rankings with a notice. When only the zone is unknown or has nothing to farm for that view, the farm stays on screen without the pin, and a notice says the best zone is shown instead.
 
-A link does not carry your auction house, kills or nodes per hour, or other saved preferences: everyone who opens it sees the farm with their own. Opening a link also leaves those preferences alone. Only changes you make yourself are saved, and a pinned zone never is. A level you change on a linked view is saved only when it fits your saved level range on its own; otherwise it changes only the view you see, and your saved levels stay as they were. The page without a query opens your saved filters or last target.
+A link does not carry your auction house, kills or nodes per hour, session length, or other saved preferences: everyone who opens it sees the farm with their own. Opening a link also leaves those preferences alone. Only changes you make yourself are saved, and a pinned zone never is. A level you change on a linked view is saved only when it fits your saved level range on its own; otherwise it changes only the view you see, and your saved levels stay as they were. The page without a query opens your saved filters or last target.
 
 ### Favorites
 
@@ -73,6 +73,14 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 - Units beyond the item's 24h sales volume per hour are valued at the vendor price. Soulbound items and items without sales are always vendored.
 - Shared loot tables (world drops) are stored once in `world.json` and rolled per source with their expected number of rolls.
 - Instances are not included: pfQuest has no open-world coordinates for them.
+
+### Session estimates
+
+**Session** next to the farming rate sets how long you plan to farm: 15, 30 or 60 minutes, or a custom whole number from 1 to 1440. The length is saved with your other preferences and is never part of a link or a favorite.
+
+The estimates are display only. **Expected in N min** next to the selected zone's hourly figures, the second line in each loot table, and the expected quantity or planned kills in a target farm all scale the unrounded hourly values by minutes / 60. Rankings, hourly figures and the scoring rules above do not change with the session length, and changing it loads no prices or price history.
+
+The AH sales cap scales the same way: a 30-minute session counts on selling half of the hourly share of the 24h volume, with the rest at the vendor price. Expected counts are averages over many kills or gathers, not guaranteed drops.
 
 ## Test
 
