@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from "bun:test";
 import { encodeFarmQuery, parseFarmQuery } from "./farmView";
 import { Navigation, editFilter, savedView, withKind, type HistoryPort } from "./navigation.svelte";
 import { parsePrefs } from "./prefs";
-import { priceZones, sourceValuer, zoneYields } from "./scoring";
+import { priceZones, zoneYields } from "./scoring";
 import { forSession } from "./session";
 import { createSettings } from "./settings.svelte";
 import { mob } from "./testFixtures";
@@ -91,7 +91,7 @@ test("duration alone halves totals without importing another tab's rate or chang
       durability: 0, bagSlots: 0, randomEnchant: false, description: "" } },
   };
   const prices = new Map([[1, { ask: 100, sold24: 100, vol24: 960 }]]);
-  const yields = zoneYields(farms, parsePrefs(null).settings, sourceValuer(farms, prices));
+  const yields = zoneYields(farms, parsePrefs(null).settings);
   const hourly = () => priceZones(yields, farms, prices, tab.live.rates.mob).map(z => [z.zone.id, z.goldPerHour]);
   const before = hourly();
   expect(before).toEqual([[618, 3800], [2, 3750]]);

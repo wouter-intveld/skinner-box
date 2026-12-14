@@ -111,26 +111,23 @@
   const book = $derived(noHouses ? undefined : loaded?.book);
 
   const value = $derived(world && book ? sourceValuer(world, book.prices) : undefined);
-  // Open water ranks by the best area at current prices, so its yields follow the prices too.
-  const yields = $derived(world && filter && value ? zoneYields(world, filter, value) : []);
+  const yields = $derived(world && filter ? zoneYields(world, filter) : []);
   const rate = $derived(filter ? live.rates[filter.kind] : 0);
   const expectedRows: ZoneResult[] = $derived(world && book ? priceZones(yields, world, book.prices, rate) : []);
   // The ranking only reorders the priced rows, so switching it loads and prices nothing.
   const mode = $derived(view?.view === "ranked" ? rankMode(view) : "expected");
   const ranked = $derived(rankByIncome(expectedRows, mode));
-  // The breakdowns below hang off the zone id and yield, not the ranked row, so a new
-  // farming rate re-ranks zones without revaluing the selected zone's sources.
-  const detailId = $derived((ranked.find((z) => z.zone.id === view?.zone) ?? ranked[0])?.zone.id);
+  const detail = $derived(ranked.find((z) => z.zone.id === view?.zone) ?? ranked[0]);
+  const detailId = $derived(detail?.zone.id);
   $effect(() => {
     if (filter && book) nav.checkZones(ranked.map((z) => z.zone.id));
   });
-  const detail = $derived(ranked.find((z) => z.zone.id === detailId));
-  const detailYield = $derived(yields.find((y) => y.zone.id === detailId));
+  const detailYield = $derived(detail?.yield);
   const detailSources = $derived(detailYield && value ? sourceShares(detailYield.sources, value) : []);
   // Open water has few places to pin, so its map adds the zone's pools you can fish: their spots mark fishable water.
   const poolShares = $derived.by(() => {
     if (!world || !value || filter?.kind !== "fish") return [];
-    const pools = zoneYields(world, { ...filter, kind: "pool" }, value).find((y) => y.zone.id === detailId);
+    const pools = zoneYields(world, { ...filter, kind: "pool" }).find((y) => y.zone.id === detailId);
     return pools ? sourceShares(pools.sources, value) : [];
   });
   const mapSources = $derived([...detailSources, ...poolShares]);
@@ -522,7 +519,6 @@
           <div class="stats">
             <div><span>Per {text?.action}</span><strong><Money copper={detail.goldPerHour / rate} /></strong></div>
             {#if view.filter.kind === "fish" && detailYield}
-              <!-- The zone yields what its best area does; zoneYields puts that area first. -->
               {@const best = detailYield.sources[0]}
               <div><span>Fish at · {formatPercent(best.catches)} of casts catch</span><strong>{best.source.name}</strong></div>
             {:else}

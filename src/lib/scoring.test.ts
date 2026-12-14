@@ -57,7 +57,7 @@ const world: World = {
 const prices = new Map<number, MarketPrice>([[100, { ask: 100, sold24: 100, vol24: 24 * 1000 }]]);
 const settings: Filter = { kind: "mob", minLevel: 1, maxLevel: 60, skill: 300, elites: false };
 const RATE = 60;
-const rankZones = (w: World, p: Map<number, MarketPrice>, s: Filter) => priceZones(zoneYields(w, s, sourceValuer(w, p)), w, p, RATE);
+const rankZones = (w: World, p: Map<number, MarketPrice>, s: Filter) => priceZones(zoneYields(w, s), w, p, RATE);
 
 test("ranks zones by gold per hour from the sources a player can farm", () => {
   const ranked = rankZones(world, prices, settings);
@@ -118,7 +118,7 @@ describe("loot traversal invariants", () => {
     [200, { ask: 500, sold24: 500, vol24: 24 }],
     [300, { ask: 9999, sold24: 9999, vol24: 999 }],
   ]);
-  const yieldOf = (zone: number) => zoneYields(loot, settings, sourceValuer(loot, book)).find((y) => y.zone.id === zone)!;
+  const yieldOf = (zone: number) => zoneYields(loot, settings).find((y) => y.zone.id === zone)!;
 
   test("direct and referenced quantities of one item add up", () => {
     expect(new Map(sourceLoot(a, loot)).get(100)).toBeCloseTo(0.2 + 2 * 0.5 + 0.25);
@@ -188,7 +188,7 @@ describe("loot traversal invariants", () => {
 describe("income accounting", () => {
   const mobs: Filter = { kind: "mob", minLevel: 50, maxLevel: 50, skill: 0, elites: false };
   const oracle = (prices = oraclePrices, rate = ORACLE_RATE) => {
-    const rows = priceZones(zoneYields(oracleWorld, mobs, sourceValuer(oracleWorld, prices)), oracleWorld, prices, rate);
+    const rows = priceZones(zoneYields(oracleWorld, mobs), oracleWorld, prices, rate);
     return { rows, byName: (name: string) => rows.find((z) => z.zone.name === name)! };
   };
   const partitions = (z: { goldPerHour: number; coinPerHour: number; vendorPerHour: number; auctionPerHour: number; frequentPerHour: number; infrequentPerHour: number }) => {
@@ -272,7 +272,7 @@ describe("income accounting", () => {
       ...extra,
     };
     const f: Filter = { kind: "mob", minLevel: 1, maxLevel: 1, skill: 0, elites: false };
-    const [z] = priceZones(zoneYields(world, f, sourceValuer(world, prices)), world, prices, rate);
+    const [z] = priceZones(zoneYields(world, f), world, prices, rate);
     partitions(z);
     return z;
   };
@@ -294,7 +294,7 @@ describe("income accounting", () => {
       sources: [1, 2, 3, 4, 5, 6].map((id) => ({ kind: "mob" as const, id, name: "m", level: [1, 1] as [number, number], elite: false, hostile: true, coin: 0, zones: [[1, 1]] as [number, number][], loot: [[1, 1]] as [number, number][], refs: [] })),
     };
     const f: Filter = { kind: "mob", minLevel: 1, maxLevel: 1, skill: 0, elites: false };
-    const [z] = priceZones(zoneYields(world, f, sourceValuer(world, noPrices)), world, noPrices, 1);
+    const [z] = priceZones(zoneYields(world, f), world, noPrices, 1);
     expect(z.frequentPerHour).toBeCloseTo(60, 6);
     expect(z.infrequentPerHour).toBe(0);
   });
@@ -308,7 +308,7 @@ describe("income accounting", () => {
       sources: [{ kind: "mob", id: 1, name: "m", level: [1, 1], elite: false, hostile: true, coin: 0, zones: [[1, 1]], loot: [[1, 0.5]], refs: [[7, 1]] }],
     };
     const f: Filter = { kind: "mob", minLevel: 1, maxLevel: 1, skill: 0, elites: false };
-    const [z] = priceZones(zoneYields(world, f, sourceValuer(world, noPrices)), world, noPrices, 1);
+    const [z] = priceZones(zoneYields(world, f), world, noPrices, 1);
     expect(z.frequentPerHour).toBeCloseTo(80, 6);
     expect(z.infrequentPerHour).toBe(0);
   });
@@ -381,7 +381,7 @@ describe("fishing", () => {
   };
   const none = new Map<number, MarketPrice>();
   const fishAt = (kind: "fish" | "pool", skill: number) =>
-    priceZones(zoneYields(water, { ...settings, kind, skill }, sourceValuer(water, none)), water, none, 100);
+    priceZones(zoneYields(water, { ...settings, kind, skill }), water, none, 100);
 
   test("a cast catches nothing below the area's skill and always catches 95 points above it", () => {
     expect(catchChance(99, 100)).toBe(0);
@@ -399,13 +399,31 @@ describe("fishing", () => {
     expect(fishAt("fish", 145)[0].goldPerHour).toBeCloseTo(100 * 100 * 0.5);
   });
 
+  test("the best fishing area changes when casts exceed the sales cap", () => {
+    const areas: World = {
+      ...water,
+      items: { 1: item(0), 2: item(10), 3: item(20) },
+      sources: [water.sources[0], { ...water.sources[1], loot: [[2, 0.5], [3, 0.5]] }],
+    };
+    const book = new Map([[1, { ask: 1000, sold24: 1000, vol24: 24 }]]);
+    const yields = zoneYields(areas, { ...settings, kind: "fish" });
+    const slow = priceZones(yields, areas, book, 1);
+    const fast = priceZones(yields, areas, book, 240);
+
+    expect(slow.map((z) => z.goldPerHour)).toEqual([950]);
+    expect(fast.map((z) => z.goldPerHour)).toEqual([3600]);
+    expect(fast[0].yield.sources.map((s) => s.source.name)).toEqual(["Poor lake", "Rich coast"]);
+    expect(sourceShares(fast[0].yield.sources, sourceValuer(areas, book))[0].source.name).toBe("Poor lake");
+    expect(slow[0].yield.sources[0].source.name).toBe("Rich coast");
+  });
+
   test("a lower skill falls back to the best area it can still fish", () => {
     const [coast] = fishAt("fish", 50);
     expect(coast.yield.sources.map((s) => s.source.name)).toEqual(["Poor lake"]);
     expect(coast.goldPerHour).toBeCloseTo(100 * 10 * catchChance(50, -20));
   });
 
-  test("the best area depends on its value per cast, catch chance included", () => {
+  test("the best area accounts for catch chance", () => {
     // At skill 100 the coast catches 5% of casts (5 copper per cast), the lake every cast (10 copper).
     const [coast] = fishAt("fish", 100);
     const shares = sourceShares(coast.yield.sources, sourceValuer(water, none));

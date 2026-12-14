@@ -99,7 +99,7 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 ### Fishing
 
 - **Open water** (`kind=fish`) is scored per cast. Fishing loot belongs to an area: a zone, or a subzone such as a coast with its own loot. A cast below the area's fishing skill catches nothing; at or above it, (skill − area skill + 5) % of casts catch something, and every cast catches from 95 points above the area's skill. A subzone without its own skill uses its zone's.
-- You fish from one spot, so a zone yields what its best area yields per cast, catch chance included, at the prices on screen. The other areas of the zone are listed as alternatives.
+- You fish from one spot, so the app chooses the area with the highest hourly income after the sales cap. It uses your casts per hour, catch chance and current prices. The other areas of the zone are listed as alternatives.
 - **Pools** (`kind=pool`) are scored per pool, like nodes. A pool's loot is its average number of catches (for example 3 for Floating Wreckage, 4 for fish schools) times one roll of its loot. A pool needs the fishing skill of the zone it spawns in. Several pool types share the same spots in a zone, so the spawn-weighted average already counts how often a spot is Floating Wreckage rather than a fish school.
 - Catch chance does not shrink a pool's loot, since only a catch uses up the pool; it only costs time, which the pools-per-hour rate covers.
 - Seasonal catches (Summer Bass, Winter Squid) are left out, like every other loot row with a condition.

@@ -46,7 +46,7 @@ export interface ZoneYield {
   spawns: number;
   coinPerAction: number;
   unitsPerAction: Map<number, number>;
-  /** Every eligible source. Open water yields only from the first, its best area; the others are alternatives. */
+  /** Every eligible source. Open water yields only from the first area; the others are alternatives. */
   sources: { source: Source; spawns: number; catches: number }[];
 }
 
@@ -138,18 +138,17 @@ export function sourceValuer(world: World, prices: Map<number, MarketPrice>): So
     lootValue(source) + source.refs.reduce((sum, [table, rolls]) => sum + rolls * tableValue(table), 0);
 }
 
-/** A zone's sources with their value per kill, gather, cast or pool, best first. It does not depend on the farming rate. */
+/** Keep the chosen fishing area first on the map and list. Rank other sources by uncapped value per action. */
 export function sourceShares(sources: ZoneYield["sources"], value: SourceValuer): SourceShare[] {
-  return sources
-    .map(({ source, spawns, catches }) => ({ source, spawns, catches, perAction: catches * value(source) }))
-    .sort((a, b) => b.perAction - a.perAction);
+  const shares = sources.map(({ source, spawns, catches }) => ({ source, spawns, catches, perAction: catches * value(source) }));
+  const chosen = shares[0]?.source.kind === "fish" ? shares.shift() : undefined;
+  shares.sort((a, b) => b.perAction - a.perAction);
+  if (chosen) shares.unshift(chosen);
+  return shares;
 }
 
-/**
- * What one action yields per zone. `value` only picks the best open-water area, since you fish from one spot:
- * averaging a coast with inland lakes would hide the coast.
- */
-export function zoneYields(world: World, filter: Filter, value: SourceValuer): ZoneYield[] {
+/** One yield per zone, or per open-water area because you fish from one spot. */
+export function zoneYields(world: World, filter: Filter): ZoneYield[] {
   const byZone = new Map<number, { source: Source; spawns: number }[]>();
   for (const source of world.sources) {
     if (!eligible(source, filter)) continue;
@@ -166,15 +165,24 @@ export function zoneYields(world: World, filter: Filter, value: SourceValuer): Z
     const present = byZone.get(zone.id)?.filter(({ source }) => source.kind !== "pool" || (zone.fishing ?? 0) <= filter.skill);
     if (!present?.length) continue;
     const sources = present.map((s) => ({ ...s, catches: catchesOf(s.source) }));
-    if (filter.kind === "fish") sources.sort((a, b) => b.catches * value(b.source) - a.catches * value(a.source));
-    const farmed = filter.kind === "fish" ? sources.slice(0, 1) : sources;
     const spawns = sources.reduce((sum, s) => sum + s.spawns, 0);
-    const farmedSpawns = farmed.reduce((sum, s) => sum + s.spawns, 0);
+    if (filter.kind === "fish") {
+      for (const area of sources) {
+        const { source, catches } = area;
+        yields.push({
+          zone, spawns,
+          coinPerAction: catches * coinOf(source, world),
+          unitsPerAction: new Map(sourceLoot(source, world).map(([id, count]) => [id, catches * count])),
+          sources: [area, ...sources.filter((s) => s !== area)],
+        });
+      }
+      continue;
+    }
     const units = new Map<number, number>();
     const tableRolls = new Map<number, number>();
     let coin = 0;
-    for (const { source, spawns: n, catches } of farmed) {
-      const share = (n / farmedSpawns) * catches;
+    for (const { source, spawns: n } of sources) {
+      const share = n / spawns;
       coin += share * coinOf(source, world);
       for (const [id, count] of source.loot) units.set(id, (units.get(id) ?? 0) + share * count);
       for (const [table, rolls] of source.refs) tableRolls.set(table, (tableRolls.get(table) ?? 0) + share * rolls);
@@ -193,7 +201,8 @@ export function priceZones(
   prices: Map<number, MarketPrice>,
   actionsPerHour: number,
 ): ZoneResult[] {
-  const results = yields.map((y): ZoneResult => {
+  const best = new Map<number, ZoneResult>();
+  for (const y of yields) {
     const coinPerHour = y.coinPerAction * actionsPerHour;
     let goldPerHour = coinPerHour;
     let vendorPerHour = 0;
@@ -210,7 +219,9 @@ export function priceZones(
       if (perHour >= FREQUENT_UNITS_PER_HOUR) frequentPerHour += itemGold;
       else infrequentPerHour += itemGold;
     }
-    return {
+    const current = best.get(y.zone.id);
+    if (current && current.goldPerHour >= goldPerHour) continue;
+    best.set(y.zone.id, {
       zone: y.zone,
       spawns: y.spawns,
       coinPerHour,
@@ -220,9 +231,9 @@ export function priceZones(
       infrequentPerHour,
       goldPerHour,
       yield: y,
-    };
-  });
-  return results.sort((a, b) => b.goldPerHour - a.goldPerHour);
+    });
+  }
+  return [...best.values()].sort((a, b) => b.goldPerHour - a.goldPerHour);
 }
 
 /** Which hourly income a ranking uses: all expected income, or only coin and items that drop at least once an hour. */
