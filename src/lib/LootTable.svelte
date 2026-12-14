@@ -1,6 +1,8 @@
 <script lang="ts">
+  import FarmLink from "./FarmLink.svelte";
   import Money from "./Money.svelte";
   import type { ItemYield } from "./scoring";
+  import { isPlainClick } from "./navigation.svelte";
   import { hideTip, moveTip, showTip } from "./tooltip.svelte";
   import { UNKNOWN_ICON, wowheadUrl } from "./urls";
   import { QUALITY_COLORS } from "./world";
@@ -8,17 +10,23 @@
   let {
     items,
     icons,
-    onselect,
-  }: { items: ItemYield[]; icons: Map<number, string>; onselect?: (id: number) => void } = $props();
+    target,
+  }: {
+    items: ItemYield[];
+    icons: Map<number, string>;
+    /** Gives each row a link to the item's target farm. */
+    target?: { href: (id: number) => string; onselect: (id: number) => void };
+  } = $props();
 
-  // The item link keeps opening Wowhead; the rest of the row opens the target farm.
+  // Links in a row keep their own behavior; a click anywhere else in the row opens the target farm.
   function select(e: MouseEvent, id: number) {
-    if (!(e.target as Element).closest("a")) onselect?.(id);
+    if (isPlainClick(e) && !(e.target as Element).closest("a")) target?.onselect(id);
   }
 
   const rate = (n: number) => (n < 0.1 ? "<0.1" : n.toFixed(n < 10 ? 1 : 0));
 </script>
 
+<div class="scroll">
 <table>
   <thead>
   <tr>
@@ -30,21 +38,26 @@
 </thead>
   <tbody>
     {#each items as it (it.id)}
-      <tr class:selectable={onselect} onclick={(e) => select(e, it.id)}>
+      <tr class:selectable={target} onclick={(e) => select(e, it.id)}>
         <td>
-          <a
-            href={wowheadUrl("item", it.id)}
-            target="_blank"
-            rel="noreferrer"
-            class="item"
-            style:color={QUALITY_COLORS[it.item.quality]}
-            onmouseenter={(e) => showTip({ kind: "item", id: it.id }, e)}
-            onmousemove={moveTip}
-            onmouseleave={hideTip}
-          >
-            <img src={icons.get(it.id) ?? UNKNOWN_ICON} alt="" />
-            {it.item.name}
-          </a>
+          <span class="name">
+            <a
+              href={wowheadUrl("item", it.id)}
+              target="_blank"
+              rel="noreferrer"
+              class="item"
+              style:color={QUALITY_COLORS[it.item.quality]}
+              onmouseenter={(e) => showTip({ kind: "item", id: it.id }, e)}
+              onmousemove={moveTip}
+              onmouseleave={hideTip}
+            >
+              <img src={icons.get(it.id) ?? UNKNOWN_ICON} alt="" />
+              {it.item.name}
+            </a>
+            {#if target}
+              <FarmLink href={target.href(it.id)} name={it.item.name} onselect={() => target?.onselect(it.id)} />
+            {/if}
+          </span>
         </td>
         <td class="num">{rate(it.perHour)}</td>
         <td
@@ -61,8 +74,12 @@
     {/each}
   </tbody>
 </table>
+</div>
 
 <style>
+  .scroll {
+    overflow-x: auto;
+  }
   table {
     width: 100%;
     border-collapse: collapse;
@@ -89,6 +106,11 @@
   }
   .selectable:hover td {
     background: var(--bg);
+  }
+  .name {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
   }
   .muted {
     color: var(--muted);

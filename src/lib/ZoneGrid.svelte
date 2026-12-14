@@ -1,25 +1,46 @@
 <script lang="ts">
   import Money from "./Money.svelte";
+  import { isPlainClick } from "./navigation.svelte";
   import type { ZoneResult } from "./scoring";
 
-  let { zones, selected, onselect }: { zones: ZoneResult[]; selected: number | undefined; onselect: (zone: number) => void } =
+  let {
+    zones,
+    selected,
+    href,
+    onselect,
+  }: { zones: ZoneResult[]; selected: number | undefined; href: (zone: number) => string; onselect: (zone: number) => void } =
     $props();
 
   const COLLAPSED = 10;
   let showAll = $state(false);
   const top = $derived(zones[0]?.goldPerHour ?? 1);
+  const selectedRank = $derived(zones.findIndex((z) => z.zone.id === selected));
+
+  // A selection beyond the top ten, from a link or history, must be visible.
+  $effect(() => {
+    if (selectedRank >= COLLAPSED) showAll = true;
+  });
 </script>
 
 <section class="zone-grid">
   <ol>
     {#each showAll ? zones : zones.slice(0, COLLAPSED) as z, i (z.zone.id)}
       <li>
-        <button class:selected={selected === z.zone.id} onclick={() => onselect(z.zone.id)}>
+        <a
+          href={href(z.zone.id)}
+          class:selected={selected === z.zone.id}
+          aria-current={selected === z.zone.id ? "true" : undefined}
+          onclick={(e) => {
+            if (!isPlainClick(e)) return;
+            e.preventDefault();
+            onselect(z.zone.id);
+          }}
+        >
           <span class="rank">{i + 1}</span>
           <span class="name">{z.zone.name}</span>
           <span class="gph"><Money copper={z.goldPerHour} /><small>/h</small></span>
           <span class="bar" style:width="{(z.goldPerHour / top) * 100}%"></span>
-        </button>
+        </a>
       </li>
     {/each}
   </ol>
@@ -50,7 +71,7 @@
   .more:hover {
     color: var(--gold);
   }
-  li button {
+  li a {
     position: relative;
     width: 100%;
     display: grid;
@@ -69,10 +90,16 @@
       border-color 0.15s,
       background 0.15s;
   }
-  li button:hover {
+  li a:hover {
     border-color: var(--line);
+    text-decoration: none;
   }
-  li button.selected {
+  li a:focus-visible,
+  .more:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+  }
+  li a.selected {
     border-color: var(--gold);
     background: var(--panel-hi);
   }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FarmActions from "./FarmActions.svelte";
   import LootTable from "./LootTable.svelte";
   import Money from "./Money.svelte";
   import Pin from "./Pin.svelte";
@@ -9,6 +10,8 @@
   import Workspace from "./Workspace.svelte";
   import ZoneMap from "./ZoneMap.svelte";
   import { describeSource, formatOdds } from "./format";
+  import { encodeFarmQuery, type FarmView } from "./farmView";
+  import { isPlainClick, type RankedView, type TargetFarmView } from "./navigation.svelte";
   import type { PriceBook } from "./prices";
   import { itemYields, sourceLoot, sourceValuer } from "./scoring";
   import { itemSources, mobZones, targetZones, type Target, type TargetSort } from "./target";
@@ -19,25 +22,39 @@
     world,
     book,
     houses,
-    target,
-    sort = $bindable(),
-    includeMobs = $bindable(),
+    view,
+    back,
     actionsPerHour,
-    onclear,
+    targetHref,
+    ongo,
+    onback,
     ontarget,
+    onsort,
+    onmobs,
+    onzones,
   }: {
     world: World;
     book: PriceBook;
     houses: string[];
-    target: Target;
-    sort: TargetSort;
-    includeMobs: boolean;
+    view: TargetFarmView;
+    /** The ranked view Back to zones opens. */
+    back: RankedView;
     actionsPerHour: number;
-    onclear: () => void;
+    targetHref: (target: Target) => string;
+    /** Opens a zone pin or the automatic choice of this target. */
+    ongo: (view: FarmView) => void;
+    onback: () => void;
     ontarget: (target: Target) => void;
+    onsort: (sort: TargetSort) => void;
+    onmobs: (includeMobs: boolean) => void;
+    /** Reports the zones on screen, so a pin none of them offers can be dropped. */
+    onzones: (zones: number[]) => void;
   } = $props();
 
-  let selectedZone: number | undefined = $state();
+  const target: Target = $derived({ kind: view.view, id: view.id });
+  const itemId = $derived(view.view === "item" ? view.id : undefined);
+  const sort: TargetSort = $derived(view.view === "item" ? view.sort : "spawns");
+  const includeMobs = $derived(view.view === "item" && view.mobs);
   let highlight: string | undefined = $state();
 
   const SHOWN_DROPS = 12;
@@ -53,11 +70,11 @@
   let historyRequest = 0;
 
   $effect(() => {
-    if (target.kind !== "item" || houses.length === 0) return;
+    if (itemId === undefined || houses.length === 0) return;
     const request = ++historyRequest;
     history = undefined;
     historyError = undefined;
-    fetchHistory(houses, target.id, historyRange)
+    fetchHistory(houses, itemId, historyRange)
       .then((h) => {
         if (request === historyRequest) history = h;
       })
@@ -75,7 +92,8 @@
   const zones = $derived(
     target.kind === "item" ? targetZones(world, found, sort, includeMobs || !fromNodes) : mobZones(world, target.id),
   );
-  const detail = $derived(zones.find((z) => z.zone.id === selectedZone) ?? zones[0]);
+  $effect(() => onzones(zones.map((z) => z.zone.id)));
+  const detail = $derived(zones.find((z) => z.zone.id === view.zone) ?? zones[0]);
   const value = $derived(sourceValuer(world, book.prices));
   const shares = $derived(
     (detail?.sources ?? []).map(({ source, spawns }) => ({ source, spawns, perAction: value(source) })),
@@ -85,6 +103,12 @@
   );
   const ranks = $derived(new Map((detail?.sources ?? []).slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
 
+  function follow(e: MouseEvent, go: () => void) {
+    if (!isPlainClick(e)) return;
+    e.preventDefault();
+    go();
+  }
+
   const perHour = (perAction: number) => {
     const n = perAction * actionsPerHour;
     return n < 0.1 ? "<0.1" : n.toFixed(n < 10 ? 1 : 0);
@@ -92,7 +116,7 @@
 </script>
 
 <article class="target">
-  <button class="back" onclick={onclear}>← Back to zones</button>
+  <a class="back" href={encodeFarmQuery(back)} onclick={(e) => follow(e, onback)}>← Back to zones</a>
   <div class="head">
     <div class="title">
       {#if mob}
@@ -112,13 +136,14 @@
     <div class="actions">
       {#if target.kind === "item"}
         <div class="toggle" role="radiogroup" aria-label="Rank zones by">
-          <button role="radio" aria-checked={sort === "spawns"} class:on={sort === "spawns"} onclick={() => (sort = "spawns")}>Most spawns</button>
-          <button role="radio" aria-checked={sort === "rate"} class:on={sort === "rate"} onclick={() => (sort = "rate")}>Most per hour</button>
+          <button role="radio" aria-checked={sort === "spawns"} class:on={sort === "spawns"} onclick={() => onsort("spawns")}>Most spawns</button>
+          <button role="radio" aria-checked={sort === "rate"} class:on={sort === "rate"} onclick={() => onsort("rate")}>Most per hour</button>
         </div>
         {#if fromNodes}
-          <label class="mobs"><input type="checkbox" bind:checked={includeMobs} /> Include mobs</label>
+          <label class="mobs"><input type="checkbox" checked={includeMobs} onchange={(e) => onmobs(e.currentTarget.checked)} /> Include mobs</label>
         {/if}
       {/if}
+      <FarmActions {view} {ongo} />
     </div>
   </div>
 
@@ -134,8 +159,14 @@
         <h3>Zones · {zones.length}</h3>
         <ol class="zones">
           {#each zones as z, i (z.zone.id)}
+            {@const pinned = { ...view, zone: z.zone.id }}
             <li>
-              <button class:selected={detail.zone.id === z.zone.id} onclick={() => (selectedZone = z.zone.id)}>
+              <a
+                href={encodeFarmQuery(pinned)}
+                class:selected={detail.zone.id === z.zone.id}
+                aria-current={detail.zone.id === z.zone.id ? "true" : undefined}
+                onclick={(e) => follow(e, () => ongo(pinned))}
+              >
                 <span class="rank">{i + 1}</span>
                 <span class="zone">
                   <strong>{z.zone.name}</strong>
@@ -147,7 +178,7 @@
                 {#if target.kind === "item"}
                   <span class="num"><strong>{perHour(z.perAction)}</strong><small>/h</small></span>
                 {/if}
-              </button>
+              </a>
             </li>
           {/each}
         </ol>
@@ -174,7 +205,11 @@
           <h3 class="drops-head">
             Drops at {actionsPerHour} kills/hour <span>Per kill <Money copper={value(mob)} /></span>
           </h3>
-          <LootTable items={mobDrops} icons={book.icons} onselect={(id) => ontarget({ kind: "item", id })} />
+          <LootTable
+            items={mobDrops}
+            icons={book.icons}
+            target={{ href: (id) => targetHref({ kind: "item", id }), onselect: (id) => ontarget({ kind: "item", id }) }}
+          />
         {/if}
       {/snippet}
       {#snippet map()}
@@ -295,20 +330,27 @@
     accent-color: var(--gold);
   }
   .back {
-    display: block;
+    display: inline-block;
     margin-bottom: 0.6rem;
     color: var(--muted);
     font-size: 0.85rem;
   }
   .back:hover {
     color: var(--gold);
+    text-decoration: none;
+  }
+  .back:focus-visible,
+  .zones a:focus-visible,
+  .toggle button:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
   }
   .zones {
     list-style: none;
     display: grid;
     gap: 0.3rem;
   }
-  .zones button {
+  .zones a {
     width: 100%;
     display: grid;
     grid-template-columns: 1.6rem 1fr auto auto;
@@ -320,10 +362,11 @@
     background: var(--bg);
     border: 1px solid transparent;
   }
-  .zones button:hover {
+  .zones a:hover {
     border-color: var(--line);
+    text-decoration: none;
   }
-  .zones button.selected {
+  .zones a.selected {
     border-color: var(--gold);
     background: var(--panel-hi);
   }

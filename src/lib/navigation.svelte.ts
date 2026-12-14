@@ -1,0 +1,196 @@
+import { encodeFarmQuery, parseFarmQuery, resolveFarmView, type FarmFilter, type FarmNotice, type FarmView } from "./farmView";
+import { DEFAULT_SETTINGS, parseSettings, type Prefs } from "./prefs";
+import type { Target } from "./target";
+import type { SourceKind, World } from "./world";
+
+export type RankedView = Extract<FarmView, { view: "ranked" }>;
+export type TargetFarmView = Exclude<FarmView, { view: "ranked" }>;
+
+/** What a target entry remembers: the canonical query of the ranked view it was opened from. */
+export interface EntryState {
+  ranked: string;
+}
+
+/** The parts of browser history navigation uses, so tests can drive it without a browser. */
+export interface HistoryPort {
+  /** With its leading "?" unless it is empty. */
+  readonly search: string;
+  readonly state: unknown;
+  push(query: string, state: EntryState | null): void;
+  /** Keeps the entry's path and fragment. */
+  replace(query: string, state: EntryState | null): void;
+  /** Returns the function that stops listening. */
+  listen(onpop: () => void): () => void;
+}
+
+type BrowserWindow = Pick<Window, "location" | "history" | "addEventListener" | "removeEventListener">;
+
+export function browserHistory(win: BrowserWindow = window): HistoryPort {
+  return {
+    get search() {
+      return win.location.search;
+    },
+    get state() {
+      return win.history.state;
+    },
+    push: (query, state) => win.history.pushState(state, "", win.location.pathname + query),
+    replace: (query, state) => win.history.replaceState(state, "", win.location.pathname + query + win.location.hash),
+    listen(onpop) {
+      win.addEventListener("popstate", onpop);
+      return () => win.removeEventListener("popstate", onpop);
+    },
+  };
+}
+
+/** Modified and middle clicks keep the browser's new tab or window; only a plain left click stays in the app. */
+export const isPlainClick = (e: MouseEvent) =>
+  e.button === 0 && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
+export function savedRankedView(prefs: Prefs): RankedView {
+  const { kind, minLevel, maxLevel, skill, elites } = prefs.settings;
+  return { view: "ranked", filter: { kind, minLevel, maxLevel, skill, elites }, zone: null };
+}
+
+/** Choosing the target already on screen keeps its view, pin and options. */
+export function targetView(target: Target, prefs: Prefs, current?: FarmView): TargetFarmView {
+  if (current && current.view !== "ranked" && current.view === target.kind && current.id === target.id) return current;
+  return target.kind === "item"
+    ? { view: "item", id: target.id, sort: prefs.targetSort, mobs: prefs.targetMobs, zone: null }
+    : { view: "mob", id: target.id, zone: null };
+}
+
+export const savedView = (prefs: Prefs): FarmView => (prefs.target ? targetView(prefs.target, prefs) : savedRankedView(prefs));
+
+/**
+ * Switches the ranked kind and drops the pin; choosing the kind on screen keeps the view. Fields the current kind
+ * uses carry over; the rest come from saved preferences, because a link leaves the fields of other kinds at their defaults.
+ */
+export function withKind(view: RankedView, kind: SourceKind, prefs: Prefs): RankedView {
+  const f = view.filter;
+  if (f.kind === kind) return view;
+  const current = f.kind === "mob" ? { minLevel: f.minLevel, maxLevel: f.maxLevel, elites: f.elites } : { skill: f.skill };
+  return { view: "ranked", filter: { ...savedRankedView(prefs).filter, ...current, kind }, zone: null };
+}
+
+/** Undefined while an edit is out of range or reverses the levels, so half-typed input never reaches a link. */
+export function editFilter(filter: FarmFilter, change: Partial<FarmFilter>): FarmFilter | undefined {
+  const next = { ...filter, ...change };
+  const checked = parseSettings({ ...next, actionsPerHour: DEFAULT_SETTINGS.actionsPerHour });
+  const keys = Object.keys(next) as (keyof FarmFilter)[];
+  return keys.every((key) => checked[key] === next[key]) ? next : undefined;
+}
+
+/**
+ * Whether a deliberate filter edit, applied alone to the saved filters, leaves them valid. An edit that does not fit
+ * changes only the view on screen: the saved levels stay as they were, and a bound the user did not edit is never saved.
+ */
+export const fitsSaved = (prefs: Prefs, change: Partial<FarmFilter>) => editFilter(savedRankedView(prefs).filter, change) !== undefined;
+
+function readEntry(state: unknown): RankedView | undefined {
+  if (typeof state !== "object" || state === null || !("ranked" in state) || typeof state.ranked !== "string") return;
+  const parsed = parseFarmQuery(state.ranked);
+  return parsed?.view.view === "ranked" && parsed.notices.length === 0 ? parsed.view : undefined;
+}
+
+/**
+ * The farm this tab shows, kept in step with the address bar. Links and history only change what is on
+ * screen; saving deliberate edits to preferences is the caller's job.
+ */
+export class Navigation {
+  /** Undefined until the world loads: a link names ids only the world can confirm. */
+  view: FarmView | undefined = $state.raw();
+  notices: FarmNotice[] = $state.raw([]);
+  #from: RankedView | undefined = $state.raw();
+  #world: World | undefined;
+  readonly #port: HistoryPort;
+  readonly #saved: () => Prefs;
+
+  /** Canonicalizes the entry the page opened on, so construct it before the first render. */
+  constructor(port: HistoryPort, saved: () => Prefs) {
+    this.#port = port;
+    this.#saved = saved;
+    const parsed = parseFarmQuery(port.search);
+    this.notices = parsed?.notices ?? [];
+    this.#canonicalize(parsed?.view ?? savedView(saved()));
+  }
+
+  /** The ranked view this target was opened from, or the saved filters when it was opened from a link. */
+  get back(): RankedView {
+    return this.#from ?? savedRankedView(this.#saved());
+  }
+
+  listen(): () => void {
+    return this.#port.listen(() => {
+      // Notices describe the entry that was left. Without a world the latest entry is read once it arrives.
+      this.notices = [];
+      this.#restore();
+    });
+  }
+
+  setWorld(world: World) {
+    this.#world = world;
+    this.#restore();
+  }
+
+  /** Opens a view in a new history entry; opening the view already shown adds none. */
+  go(next: FarmView) {
+    const world = this.#world;
+    if (!world) return;
+    const { view, notices } = resolveFarmView(next, world);
+    const current = this.view;
+    const state =
+      view.view === "ranked" ? null : current?.view === "ranked" ? { ranked: encodeFarmQuery(current) } : this.#entry();
+    this.notices = notices;
+    this.#show(view, state);
+    const query = encodeFarmQuery(view);
+    if (query !== this.#port.search) this.#port.push(query, state);
+  }
+
+  /** Replaces the current entry, for filter edits to the view on screen. */
+  edit(view: FarmView) {
+    this.notices = [];
+    this.view = view;
+    const query = encodeFarmQuery(view);
+    if (query !== this.#port.search) this.#port.replace(query, this.#entry());
+  }
+
+  /** Drops a pin that none of the zones on screen offers. */
+  checkZones(zones: Iterable<number>) {
+    const view = this.view;
+    if (!this.#world || !view || view.zone === null) return;
+    const result = resolveFarmView(view, this.#world, zones);
+    if (!result.notices.length) return;
+    this.notices = [...this.notices, ...result.notices];
+    this.view = result.view;
+    this.#port.replace(encodeFarmQuery(result.view), this.#entry());
+  }
+
+  #entry(): EntryState | null {
+    return this.#from ? { ranked: encodeFarmQuery(this.#from) } : null;
+  }
+
+  #show(view: FarmView, state: unknown) {
+    this.view = view;
+    this.#from = view.view === "ranked" ? undefined : readEntry(state);
+  }
+
+  #canonicalize(view: FarmView) {
+    const current = this.#port.state ?? null;
+    const state = view.view !== "ranked" && readEntry(current) ? (current as EntryState) : null;
+    const query = encodeFarmQuery(view);
+    if (query !== this.#port.search || state !== current) this.#port.replace(query, state);
+    return state;
+  }
+
+  /** Shows the current entry without adding one, repairing it in place when it no longer resolves. */
+  #restore() {
+    const world = this.#world;
+    if (!world) return;
+    const parsed = parseFarmQuery(this.#port.search);
+    const result = resolveFarmView(parsed?.view ?? savedView(this.#saved()), world);
+    this.notices = result.notices.includes("invalid-link")
+      ? result.notices
+      : [...this.notices, ...(parsed?.notices ?? []), ...result.notices];
+    this.#show(result.view, this.#canonicalize(result.view));
+  }
+}

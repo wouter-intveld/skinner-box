@@ -29,6 +29,23 @@ bun run dev
 
 The first `dev` or `build` generates `public/data/world.json` (about 3 MB). Run `bun run data` to regenerate it.
 
+## Links
+
+The address bar always describes the farm on screen, so a link, a refresh, a new tab and the Back and Forward buttons all show the same farm. **Copy link** next to the zone or target name copies it; when the browser blocks the clipboard, select the link that appears instead.
+
+| Link | Shows |
+| --- | --- |
+| `?kind=mob&min=50&max=60&elites=0` | Ranked mob zones for levels 50 to 60, without elites |
+| `?kind=herb&skill=300`, `?kind=ore&skill=300` | Ranked herb or ore zones for that skill |
+| `?item=2589&sort=spawns&mobs=0` | Where to farm an item, by most spawns (`sort=rate` for most per hour), with mobs left out (`mobs=1` to include them) |
+| `?mob=7443` | Where to farm one mob |
+
+Add `&zone=618` to any link to pin that zone. Without `zone`, the view follows the best result as prices change; **Follow top result** removes a pin. When a link names an item or mob Skinner Box does not know, it shows the default rankings with a notice. When only the zone is unknown or has nothing to farm for that view, the farm stays on screen without the pin, and a notice says the best zone is shown instead.
+
+A link does not carry your auction house, kills or nodes per hour, or other saved preferences: everyone who opens it sees the farm with their own. Opening a link also leaves those preferences alone. Only changes you make yourself are saved, and a pinned zone never is. A level you change on a linked view is saved only when it fits your saved level range on its own; otherwise it changes only the view you see, and your saved levels stay as they were. The page without a query opens your saved filters or last target.
+
+A link only works for people who can reach your instance. Over plain HTTP on an address other than `localhost`, browsers do not offer the clipboard, so **Copy link** shows the link to select instead.
+
 ## Data sources
 
 | Data | Source | When |

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FarmActions from "./lib/FarmActions.svelte";
   import LootTable from "./lib/LootTable.svelte";
   import Money from "./lib/Money.svelte";
   import { TOP_SOURCES } from "./lib/Pin.svelte";
@@ -10,11 +11,14 @@
   import ZoneGrid from "./lib/ZoneGrid.svelte";
   import ZoneMap from "./lib/ZoneMap.svelte";
   import { errorText } from "./lib/errors";
+  import { encodeFarmQuery, type FarmFilter, type FarmNotice } from "./lib/farmView";
   import { market } from "./lib/market.svelte";
+  import { Navigation, browserHistory, editFilter, fitsSaved, targetView, withKind } from "./lib/navigation.svelte";
   import { DEFAULT_MARKET, LIMITS } from "./lib/prefs";
   import { validMarketKey } from "./lib/prices";
   import { itemYields, priceZones, sourceShares, sourceValuer, zoneYields, type ZoneResult } from "./lib/scoring";
   import { prefs, savePrefs } from "./lib/settings.svelte";
+  import type { Target, TargetSort } from "./lib/target";
   import { sourceKey, type SourceKind, type World } from "./lib/world";
 
   const KINDS: { kind: SourceKind; label: string; verb: string }[] = [
@@ -23,10 +27,21 @@
     { kind: "ore", label: "Ore", verb: "nodes" },
   ];
   const SHOWN_ITEMS = 12;
+  const NOTICES: Record<FarmNotice, string> = {
+    "invalid-link": "This link does not describe a farm Skinner Box knows, so the default rankings are shown.",
+    "invalid-filter": "Some filters in this link were not valid and use their defaults instead.",
+    "invalid-zone": "The zone in this link was not valid, so the best zone is shown.",
+    "unavailable-zone": "The chosen zone is not among these results, so the best zone is shown.",
+  };
 
   const settings = prefs.settings;
-  let selectedZone: number | undefined = $state();
   let highlight: string | undefined = $state();
+
+  // Links and history decide what this tab shows; only deliberate edits below also change saved preferences.
+  const nav = new Navigation(browserHistory(), () => prefs);
+  $effect(() => nav.listen());
+  const view = $derived(nav.view);
+  const filter = $derived(view?.view === "ranked" ? view.filter : undefined);
 
   // Loaded once and never mutated, so it needs no deep proxies.
   let world: World | undefined = $state.raw();
@@ -41,7 +56,10 @@
   }
 
   loadWorld().then(
-    (w) => (world = w),
+    (w) => {
+      world = w;
+      nav.setWorld(w);
+    },
     (e) => (loadError = errorText(e)),
   );
 
@@ -62,23 +80,16 @@
   // Loaded prices stay hidden while tk.gg lists no houses, so nothing may claim they are shown then.
   const book = $derived(noHouses ? undefined : loaded?.book);
 
-  const yields = $derived(
-    world
-      ? zoneYields(world, {
-          kind: settings.kind,
-          minLevel: settings.minLevel,
-          maxLevel: settings.maxLevel,
-          skill: settings.skill,
-          elites: settings.elites,
-        })
-      : [],
-  );
+  const yields = $derived(world && filter ? zoneYields(world, filter) : []);
   const ranked: ZoneResult[] = $derived(
     world && book ? priceZones(yields, world, book.prices, settings.actionsPerHour) : [],
   );
   // The breakdowns below hang off the zone id and yield, not the ranked row, so a new
   // farming rate re-ranks zones without revaluing the selected zone's sources.
-  const detailId = $derived((ranked.find((z) => z.zone.id === selectedZone) ?? ranked[0])?.zone.id);
+  const detailId = $derived((ranked.find((z) => z.zone.id === view?.zone) ?? ranked[0])?.zone.id);
+  $effect(() => {
+    if (filter && book) nav.checkZones(ranked.map((z) => z.zone.id));
+  });
   const detail = $derived(ranked.find((z) => z.zone.id === detailId));
   const detailYield = $derived(yields.find((y) => y.zone.id === detailId));
   const value = $derived(world && book ? sourceValuer(world, book.prices) : undefined);
@@ -89,7 +100,54 @@
       : [],
   );
   const ranks = $derived(new Map(detailSources.slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
-  const verb = $derived(KINDS.find((k) => k.kind === settings.kind)!.verb);
+  const verb = $derived(KINDS.find((k) => k.kind === (filter?.kind ?? settings.kind))!.verb);
+
+  const targetHref = (target: Target) => encodeFarmQuery(targetView(target, prefs, view));
+
+  function chooseTarget(target: Target) {
+    const next = targetView(target, prefs, view);
+    if (next === view) return;
+    prefs.target = target;
+    nav.go(next);
+  }
+
+  function backToZones() {
+    prefs.target = null;
+    nav.go(nav.back);
+  }
+
+  function switchKind(kind: SourceKind) {
+    if (view?.view !== "ranked") return;
+    const next = withKind(view, kind, prefs);
+    if (next === view) return;
+    settings.kind = kind;
+    nav.go(next);
+  }
+
+  function edit(change: Partial<FarmFilter>) {
+    if (view?.view !== "ranked") return;
+    const next = editFilter(view.filter, change);
+    if (!next) return;
+    if (fitsSaved(prefs, change)) Object.assign(settings, change);
+    nav.edit({ ...view, filter: next });
+  }
+
+  function setSort(sort: TargetSort) {
+    if (view?.view !== "item") return;
+    prefs.targetSort = sort;
+    nav.edit({ ...view, sort });
+  }
+
+  function setMobs(mobs: boolean) {
+    if (view?.view !== "item") return;
+    prefs.targetMobs = mobs;
+    nav.edit({ ...view, mobs });
+  }
+
+  // A number field shows what is applied once the user leaves it, dropping input the filters rejected.
+  function settle(input: HTMLInputElement, value: number) {
+    input.value = String(value);
+  }
 
   const age = (t: number) => `${Math.max(0, Math.round((Date.now() - t) / 60000))} min ago`;
 </script>
@@ -103,7 +161,7 @@
     </div>
   </div>
   {#if world && book}
-    <TargetSearch {world} icons={book.icons} onselect={(target) => (prefs.target = target)} />
+    <TargetSearch {world} icons={book.icons} onselect={chooseTarget} />
   {/if}
   <label class="market">
     <span>Auction house</span>
@@ -121,24 +179,30 @@
 </header>
 
 <section class="controls">
-  {#if prefs.target === null}
+  {#if filter}
   <div class="tabs" role="tablist">
     {#each KINDS as k (k.kind)}
-      <button role="tab" aria-selected={settings.kind === k.kind} class:active={settings.kind === k.kind} onclick={() => (settings.kind = k.kind)}>
+      <button role="tab" aria-selected={filter.kind === k.kind} class:active={filter.kind === k.kind} onclick={() => switchKind(k.kind)}>
         {k.label}
       </button>
     {/each}
   </div>
 
-  {#if settings.kind === "mob"}
-    <label>Level <input type="number" min={LIMITS.level.min} max={LIMITS.level.max} bind:value={settings.minLevel} /> – <input type="number" min={LIMITS.level.min} max={LIMITS.level.max} bind:value={settings.maxLevel} /></label>
-    <label class="check"><input type="checkbox" bind:checked={settings.elites} /> Elites</label>
+  {#if filter.kind === "mob"}
+    <label>Level
+      <input type="number" min={LIMITS.level.min} max={LIMITS.level.max} value={filter.minLevel} aria-label="Minimum level" oninput={(e) => edit({ minLevel: e.currentTarget.valueAsNumber })} onchange={(e) => settle(e.currentTarget, filter.minLevel)} />
+      –
+      <input type="number" min={LIMITS.level.min} max={LIMITS.level.max} value={filter.maxLevel} aria-label="Maximum level" oninput={(e) => edit({ maxLevel: e.currentTarget.valueAsNumber })} onchange={(e) => settle(e.currentTarget, filter.maxLevel)} />
+    </label>
+    <label class="check"><input type="checkbox" checked={filter.elites} onchange={(e) => edit({ elites: e.currentTarget.checked })} /> Elites</label>
   {:else}
-    <label>{settings.kind === "herb" ? "Herbalism" : "Mining"} <input type="number" min={LIMITS.skill.min} max={LIMITS.skill.max} step={LIMITS.skill.step} bind:value={settings.skill} /></label>
+    <label>{filter.kind === "herb" ? "Herbalism" : "Mining"}
+      <input type="number" min={LIMITS.skill.min} max={LIMITS.skill.max} step={LIMITS.skill.step} value={filter.skill} oninput={(e) => edit({ skill: e.currentTarget.valueAsNumber })} onchange={(e) => settle(e.currentTarget, filter.skill)} />
+    </label>
   {/if}
   {/if}
   <label class="rate">
-    {settings.actionsPerHour} {prefs.target === null ? verb : "kills or nodes"}/hour
+    {settings.actionsPerHour} {view && view.view !== "ranked" ? "kills or nodes" : verb}/hour
     <input type="range" min={LIMITS.actionsPerHour.min} max={LIMITS.actionsPerHour.max} step={LIMITS.actionsPerHour.step} bind:value={settings.actionsPerHour} />
   </label>
 </section>
@@ -168,9 +232,15 @@
   {/if}
 {/if}
 
+{#if world && view}
+  <div class="notices" role="status">
+    {#each nav.notices as notice (notice)}<p class="banner info">{NOTICES[notice]}</p>{/each}
+  </div>
+{/if}
+
 {#if loadError}
   <p class="error">{loadError}</p>
-{:else if !world}
+{:else if !world || !view}
   <p class="empty">Loading world data…</p>
 {:else if noHouses}
   <p class="empty">
@@ -185,18 +255,22 @@
   </p>
 {:else if !book}
   <p class="empty">Loading prices…</p>
-{:else if prefs.target !== null && loaded}
+{:else if view.view !== "ranked"}
   <main>
     <TargetView
       {world}
       {book}
-      houses={loaded.houses}
-      target={prefs.target}
-      bind:sort={prefs.targetSort}
-      bind:includeMobs={prefs.targetMobs}
+      houses={loaded?.houses ?? []}
+      {view}
+      back={nav.back}
       actionsPerHour={settings.actionsPerHour}
-      onclear={() => (prefs.target = null)}
-      ontarget={(target) => (prefs.target = target)}
+      {targetHref}
+      ongo={(next) => nav.go(next)}
+      onback={backToZones}
+      ontarget={chooseTarget}
+      onsort={setSort}
+      onmobs={setMobs}
+      onzones={(zones) => nav.checkZones(zones)}
     />
   </main>
   <Tooltip {world} {book} />
@@ -205,12 +279,20 @@
 {:else}
   {@const icons = book.icons}
   <main>
-    <ZoneGrid zones={ranked} selected={detail?.zone.id} onselect={(zone) => (selectedZone = zone)} />
+    <ZoneGrid
+      zones={ranked}
+      selected={detail?.zone.id}
+      href={(zone) => encodeFarmQuery({ ...view, zone })}
+      onselect={(zone) => nav.go({ ...view, zone })}
+    />
 
     {#if detail}
       <article class="detail">
         <div class="detail-head">
-          <h2>{detail.zone.name}</h2>
+          <div class="title">
+            <h2>{detail.zone.name}</h2>
+            <FarmActions {view} ongo={(next) => nav.go(next)} />
+          </div>
           <div class="stats">
             <div><span>Per hour</span><strong><Money copper={detail.goldPerHour} /></strong></div>
             <div><span>Per {verb === "kills" ? "kill" : "node"}</span><strong><Money copper={detail.goldPerHour / settings.actionsPerHour} /></strong></div>
@@ -225,9 +307,18 @@
           {/snippet}
           {#snippet side()}
             <h3>Best loot</h3>
-            <LootTable items={detailItems} {icons} onselect={(id) => (prefs.target = { kind: "item", id })} />
-            <h3>{settings.kind === "mob" ? "Mobs" : "Nodes"} here</h3>
-            <SourceList sources={detailSources} {ranks} bind:highlight onselect={(id) => (prefs.target = { kind: "mob", id })} />
+            <LootTable
+              items={detailItems}
+              {icons}
+              target={{ href: (id) => targetHref({ kind: "item", id }), onselect: (id) => chooseTarget({ kind: "item", id }) }}
+            />
+            <h3>{view.filter.kind === "mob" ? "Mobs" : "Nodes"} here</h3>
+            <SourceList
+              sources={detailSources}
+              {ranks}
+              bind:highlight
+              target={{ href: (id) => targetHref({ kind: "mob", id }), onselect: (id) => chooseTarget({ kind: "mob", id }) }}
+            />
           {/snippet}
         </Workspace>
       </article>
@@ -347,6 +438,15 @@
     justify-content: space-between;
     gap: 0.75rem 1.5rem;
     margin-bottom: 1rem;
+  }
+  .title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+  }
+  .notices {
+    display: grid;
   }
   h2 {
     font-family: var(--display);

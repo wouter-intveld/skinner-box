@@ -14,10 +14,15 @@ function readSaved(): string | null {
 
 export const prefs: Prefs = $state(parsePrefs(readSaved()));
 
+// Opening a link or moving through history leaves prefs as they were read, so only a deliberate edit writes.
+let stored = JSON.stringify(prefs);
+
 export function savePrefs() {
   const json = JSON.stringify(prefs);
+  if (json === stored) return;
   try {
     localStorage.setItem(KEY, json);
+    stored = json;
   } catch (e) {
     console.warn("Could not save preferences", e);
   }

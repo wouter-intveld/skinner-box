@@ -1,29 +1,31 @@
 <script lang="ts">
+  import FarmLink from "./FarmLink.svelte";
   import Money from "./Money.svelte";
   import Pin from "./Pin.svelte";
   import type { SourceShare } from "./scoring";
   import { wowheadUrl } from "./urls";
   import { describeSource } from "./format";
+  import { isPlainClick } from "./navigation.svelte";
   import { sourceKey } from "./world";
 
   let {
     sources,
     ranks,
     highlight = $bindable(),
-    onselect,
+    target,
   }: {
     sources: SourceShare[];
     ranks: Map<string, number>;
     highlight: string | undefined;
-    /** Called with a mob id; nodes cannot be a target. */
-    onselect?: (mob: number) => void;
+    /** Gives each mob row a link to the mob's target farm; nodes cannot be a target. */
+    target?: { href: (mob: number) => string; onselect: (mob: number) => void };
   } = $props();
 
   const SHOWN = 15;
 
-  // The name link keeps opening Wowhead; the rest of a mob row opens the target farm.
+  // Links in a row keep their own behavior; a click anywhere else in a mob row opens the target farm.
   function select(e: MouseEvent, s: SourceShare) {
-    if (s.source.kind === "mob" && !(e.target as Element).closest("a")) onselect?.(s.source.id);
+    if (isPlainClick(e) && s.source.kind === "mob" && !(e.target as Element).closest("a")) target?.onselect(s.source.id);
   }
 </script>
 
@@ -33,16 +35,21 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <li
       class:lit={highlight === key}
-      class:selectable={onselect && s.source.kind === "mob"}
+      class:selectable={target && s.source.kind === "mob"}
       onmouseenter={() => (highlight = key)}
       onmouseleave={() => (highlight = undefined)}
       onclick={(e) => select(e, s)}
     >
       <span class="swatch" class:node={s.source.kind !== "mob"}><Pin source={s.source} rank={ranks.get(key)} /></span>
       <span class="name">
-        <a href={wowheadUrl(s.source.kind === "mob" ? "npc" : "object", s.source.id)} target="_blank" rel="noreferrer">
-          {s.source.name}
-        </a>
+        <span class="links">
+          <a href={wowheadUrl(s.source.kind === "mob" ? "npc" : "object", s.source.id)} target="_blank" rel="noreferrer">
+            {s.source.name}
+          </a>
+          {#if target && s.source.kind === "mob"}
+            <FarmLink href={target.href(s.source.id)} name={s.source.name} onselect={() => target?.onselect(s.source.id)} />
+          {/if}
+        </span>
         <span class="meta">{describeSource(s.source)} · {s.spawns} spawns</span>
       </span>
       <Money copper={s.perAction} />
@@ -74,6 +81,11 @@
   .name {
     display: grid;
     line-height: 1.25;
+  }
+  .links {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
   }
   .swatch {
     display: block;
