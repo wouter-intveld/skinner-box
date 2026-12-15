@@ -133,11 +133,9 @@ export function expectedLoot(
       });
       continue;
     }
-    // Keep the existing remainder calculation for ordinary groups.
-    const explicit = candidates.filter((r) => r.chance > 0);
     const equal = group.filter((r) => r.chance === 0);
-    const rest = Math.max(0, 100 - explicit.reduce((s, r) => s + r.chance, 0));
-    for (const r of explicit) add(r, r.chance / 100);
+    const rest = Math.max(0, 100 - total);
+    for (const r of candidates) if (r.chance > 0) add(r, r.chance / 100);
     for (const r of equal) add(r, rest / equal.length / 100);
   }
   return out;

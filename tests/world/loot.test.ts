@@ -29,6 +29,14 @@ test("zero-chance group rows share what explicit rows leave", () => {
   expect(loot.get(12)).toBeCloseTo(0.3);
 });
 
+test("a quest row keeps its share of the roll from the zero-chance rows", () => {
+  const table = indexLoot([40, -20, 0].map((chance, item) => row({ entry: 1, item, group: 1, chance })));
+  const loot = expectedLoot(table, new Map(), 1);
+  expect([...loot.keys()]).toEqual([0, 2]);
+  expect(loot.get(0)).toBeCloseTo(0.4);
+  expect(loot.get(2)).toBeCloseTo(0.4);
+});
+
 for (const [chances, probabilities] of [
   [[15, 100, 0], [0.075, 0.925]],
   [[100, 100, 100], [1 / 3, 1 / 3, 1 / 3]],
