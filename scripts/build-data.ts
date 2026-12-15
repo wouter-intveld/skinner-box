@@ -10,6 +10,8 @@ import {
   killsOf,
   lootCorrections,
   zoneCatches,
+  zoneMapAreas,
+  zoneOutline,
   zoneSpots,
   zonesByMap,
   type CatchFish,
@@ -244,7 +246,10 @@ const stacks = averageStacks([...creatureRows, ...referenceRows]);
 const units = spawnsByZone(unitsLua);
 // forever-db's spots only count in zones pfQuest has spawns in, the zones with a Classic map.
 const pfQuestZones = new Set([...units.spawns.values()].flatMap((zones) => [...zones.keys()]));
-const mapZones = zonesByMap(forever.zbord, pfQuestZones);
+// Zones new in Forever (and Mount Hyjal, unused in Classic) have no pfQuest spawns and no Classic map image: the
+// app draws their outline instead.
+const foreverZones = new Set(zoneMapAreas(forever).filter((area) => !pfQuestZones.has(area)));
+const mapZones = zonesByMap(forever.zbord, new Set([...pfQuestZones, ...foreverZones]));
 const foreverSpots = (id: number) => zoneSpots(forever.spz[`c${id}`] ?? {}, mapZones);
 
 // Expected count per item from a source's own loot and its shared tables, added up as the app does.
@@ -433,6 +438,7 @@ const schools = new Set([
 ]);
 const tracked = new Set(angler.fish.map((f) => f.itemId));
 const fishingStacks = averageStacks(fishingRows);
+const blendedFish = (item: number) => tracked.has(item) && !schools.has(item) && !SEASONAL.has(item) && !containers.has(item);
 for (const area of areas) {
   const zone = area.zones[0][0];
   if (area.id !== zone || areas.some((other) => other !== area && other.zones[0][0] === zone)) continue;
@@ -440,15 +446,35 @@ for (const area of areas) {
   const schoolShare = [...schools].reduce((sum, item) => sum + (classic.get(item) ?? 0), 0);
   const seen = zoneCatches(angler.rates, zone, schools, schoolShare);
   if (!seen) continue;
-  const counts = (item: number) => tracked.has(item) && !schools.has(item) && !SEASONAL.has(item) && !containers.has(item);
-  area.loot = corrected(area.loot, lootCorrections(classic, fishingStacks, seen, counts));
+  area.loot = corrected(area.loot, lootCorrections(classic, fishingStacks, seen, blendedFish));
+}
+
+const areaNames = new Map(csv(areaCsv).map((a) => [Number(a.ID), String(a.AreaName_lang)]));
+const nameOf = (zone: number) => (foreverZones.has(zone) ? areaNames.get(zone) : zoneNames.get(zone));
+// New Forever zones have no classic-db fishing, so their open water uses the recorded catches alone, for the same fish.
+// Where AzerothAngler names no skill for the zone, it needs the most any of its caught fish needs anywhere.
+const fishSkill = new Map(angler.fish.map((f) => [f.itemId, f.skill]));
+const foreverFishing = new Map<number, number>();
+for (const zone of foreverZones) {
+  const seen = zoneCatches(angler.rates, zone, schools, 0);
+  if (!zoneIds.has(zone) || !seen) continue;
+  const caught = Object.fromEntries(Object.entries(seen).filter(([item]) => blendedFish(Number(item))));
+  const skill = angler.rates.zones[zone]?.skill ?? Math.max(...Object.keys(caught).map((item) => fishSkill.get(Number(item)) ?? 1));
+  const drops = toLoot(foreverLoot(fishingStacks, caught));
+  if (!hasLoot(drops)) continue;
+  sources.push({ kind: "fish", id: zone, name: nameOf(zone)!, skill, ...drops, refs: [], zones: [[zone, 1]] });
+  foreverFishing.set(zone, skill);
 }
 
 const zones: Zone[] = [...zoneIds]
-  .filter((id) => zoneNames.has(id) && !BATTLEGROUNDS.has(id))
-  .map((id) => ({ id, name: zoneNames.get(id)!, ...(fishingSkill.has(id) && { fishing: fishingSkill.get(id) }) }))
+  .filter((id) => nameOf(id) !== undefined && !BATTLEGROUNDS.has(id))
+  .map((id) => {
+    const fishing = fishingSkill.get(id) ?? foreverFishing.get(id);
+    const outline = foreverZones.has(id) ? forever.zbord[id]?.m : undefined;
+    return { id, name: nameOf(id)!, ...(fishing !== undefined && { fishing }), ...(outline && { outline: zoneOutline(outline) }) };
+  })
   .sort((a, b) => a.name.localeCompare(b.name));
-for (const s of sources) s.zones = s.zones.filter(([zone]) => zoneNames.has(zone) && !BATTLEGROUNDS.has(zone));
+for (const s of sources) s.zones = s.zones.filter(([zone]) => nameOf(zone) !== undefined && !BATTLEGROUNDS.has(zone));
 
 const lootTables: World["lootTables"] = {};
 for (const s of sources) for (const [ref] of s.refs) lootTables[ref] = sharedTable(ref);

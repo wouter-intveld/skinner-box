@@ -8,6 +8,8 @@ import {
   killsOf,
   lootCorrections,
   zoneCatches,
+  zoneMapAreas,
+  zoneOutline,
   zoneSpots,
   zonesByMap,
   type CatchRates,
@@ -59,7 +61,7 @@ test("items the filter turns down keep their classic-db count, seen or not", () 
 });
 
 const rates: CatchRates = {
-  zones: { 12: { totalCatches: 1000 }, 40: { totalCatches: MIN_CATCHES - 1 } },
+  zones: { 12: { totalCatches: 1000, skill: 1 }, 40: { totalCatches: MIN_CATCHES - 1, skill: null } },
   ratesByFish: {
     6291: [{ zoneId: 12, count: 600 }],
     6358: [{ zoneId: 12, count: 200 }, { zoneId: 40, count: 50 }],
@@ -80,6 +82,18 @@ test("a mob classic-db does not know uses Forever's rates alone", () => {
   const loot = foreverLoot(new Map([[10, 3]]), { 10: [25, 100], 20: [5, 100] });
   expect(loot.get(10)).toBeCloseTo(0.75);
   expect(loot.get(20)).toBeCloseTo(0.05);
+});
+
+test("only areas on a zone map count as zones, not instances or continents", () => {
+  const umap = { 1413: ["The Barrens", 1414, 3], 2521: ["Zephras Isle", 947, 3], 1581: ["The Deadmines", 1436, 4] } as Record<string, [string, number, number]>;
+  expect(zoneMapAreas({ zbord: { 17: { ui: 1413 }, 16593: { ui: 2521 }, 1581: { ui: 1581 }, 9: {} }, umap })).toEqual([17, 16593]);
+});
+
+test("outline loops come out in percent of the zone map", () => {
+  expect(zoneOutline([[100, 200, 300, 400, 500, 600], [0, 1000, 1000, 0]])).toEqual([
+    [[10, 20], [30, 40], [50, 60]],
+    [[0, 100], [100, 0]],
+  ]);
 });
 
 test("spots land in the zone their map shows, in percent, and maps of unknown zones are left out", () => {

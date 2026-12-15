@@ -23,8 +23,10 @@ export interface ForeverDb {
   nfac: Record<string, string>;
   /** Map spots per `c<id>` and UiMap id, as x, y pairs from 0 to 1000. */
   spz: Record<string, Record<string, number[]>>;
-  /** Zones by area id, with their UiMap id. */
-  zbord: Record<string, { ui?: number }>;
+  /** Zones by area id, with their UiMap id and their outline loops on that map, as x, y pairs from 0 to 1000. */
+  zbord: Record<string, { ui?: number; m?: number[][] }>;
+  /** UiMaps: name, parent map, map type (3 is a zone). */
+  umap: Record<string, [name: string, parent: number, type: number]>;
   item: Record<string, [name: string, quality: number, requiredLevel: number, itemLevel: number, cls: number, sub: number, slot: number]>;
   iprice: Record<string, [buy: number, sell: number]>;
   iinfo: Record<string, [bonding: number, stack: number, maxCount: number, bagSlots: number, speed: number]>;
@@ -32,7 +34,8 @@ export interface ForeverDb {
 
 /** AzerothAngler's catches per zone, the parts the build reads. Zone ids are area ids, as in classic-db. */
 export interface CatchRates {
-  zones: Record<string, { totalCatches: number }>;
+  /** `skill` is the fishing skill the zone's open water needs, when known. */
+  zones: Record<string, { totalCatches: number; skill: number | null }>;
   /** Per item id: catches of that item in each zone. */
   ratesByFish: Record<string, { zoneId: number; count: number }[]>;
 }
@@ -41,6 +44,8 @@ export interface CatchRates {
 export interface CatchFish {
   itemId: number;
   kind: "fish" | "school" | "trophy" | "treasure";
+  /** The lowest fishing skill that catches this fish anywhere. */
+  skill: number;
   spots: { water: "inland" | "coastal" | "pool" | "school" }[];
 }
 
@@ -113,12 +118,24 @@ export function foreverLoot(stacks: Map<number, number>, seen: Seen): Map<number
   return new Map(Object.entries(seen).map(([item, [drops, corpses]]) => [Number(item), (drops / corpses) * (stacks.get(Number(item)) ?? 1)]));
 }
 
-/** The zone each UiMap shows, for the zones in `known`: other zones (instances, new Forever zones) have no Classic map. */
+const ZONE_MAP = 3;
+
+/** Areas whose UiMap is a zone map, not an instance, a city district or a continent. */
+export const zoneMapAreas = (forever: Pick<ForeverDb, "zbord" | "umap">) =>
+  Object.entries(forever.zbord)
+    .filter(([, { ui }]) => ui !== undefined && forever.umap[ui]?.[2] === ZONE_MAP)
+    .map(([area]) => Number(area));
+
+/** The zone each UiMap shows, for the zones in `known`. */
 export function zonesByMap(zbord: ForeverDb["zbord"], known: Set<number>): Map<string, number> {
   const zones = new Map<string, number>();
   for (const [area, { ui }] of Object.entries(zbord)) if (ui !== undefined && known.has(Number(area))) zones.set(String(ui), Number(area));
   return zones;
 }
+
+/** A zone's border loops in percent of its map, for drawing the zone where no map image exists. */
+export const zoneOutline = (loops: number[][]): Point[][] =>
+  loops.map((xy) => Array.from({ length: Math.floor(xy.length / 2) }, (_, i): Point => [xy[2 * i] / 10, xy[2 * i + 1] / 10]));
 
 /** An NPC's spots per zone in percent of the zone map, leaving out maps without a zone. */
 export function zoneSpots(spots: Record<string, number[]>, zones: Map<string, number>): Map<number, Point[]> {
