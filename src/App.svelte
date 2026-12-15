@@ -561,7 +561,7 @@
 {/if}
 
 <footer>
-  Prices: <a href="https://auctionhouse.tk.gg/data/" target="_blank" rel="noreferrer">auctionhouse.tk.gg</a> · Loot: cmangos classic-db blended with <a href="https://github.com/foreverfraddons/forever-db" target="_blank" rel="noreferrer">forever-db</a> kill counts · Spawns: pfQuest, forever-db · AH cut 5% applied, sales capped at 24h volume
+  Prices: <a href="https://auctionhouse.tk.gg/data/" target="_blank" rel="noreferrer">auctionhouse.tk.gg</a> · Loot: cmangos classic-db blended with <a href="https://github.com/foreverfraddons/forever-db" target="_blank" rel="noreferrer">forever-db</a> kill counts · Catches: <a href="https://azerothangler.com/catch-rates" target="_blank" rel="noreferrer">AzerothAngler</a> (Wowhead) · Spawns: pfQuest, forever-db · AH cut 5% applied, sales capped at 24h volume
 </footer>
 
 <style>

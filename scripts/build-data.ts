@@ -9,8 +9,11 @@ import {
   foreverLoot,
   killsOf,
   lootCorrections,
+  zoneCatches,
   zoneSpots,
   zonesByMap,
+  type CatchFish,
+  type CatchRates,
   type ForeverDb,
 } from "./forever";
 import {
@@ -34,6 +37,8 @@ const WAGO_BUILD = "1.60.1.71427";
 const AREA_TABLE_URL = `https://wago.tools/db2/AreaTable/csv?build=${WAGO_BUILD}`;
 const MAP_OVERLAY_URL = `https://wago.tools/db2/WorldMapOverlay/csv?build=${WAGO_BUILD}`;
 const FOREVER_DB_URL = "https://github.com/foreverfraddons/forever-db/releases/download/latest/forever.json.gz";
+// AzerothAngler publishes Wowhead's WoW Forever catch counts; its manifest names the current content-hashed files.
+const ANGLER = "https://azerothangler.com/";
 // World map overlays are placed on a 1002 x 668 canvas, the frame of the zone map images.
 const MAP_WIDTH = 1002;
 const MAP_HEIGHT = 668;
@@ -79,6 +84,16 @@ if (
 ) {
   console.log(`${OUT} is up to date`);
   process.exit(0);
+}
+
+async function anglerData(): Promise<{ rates: CatchRates; fish: CatchFish[] }> {
+  const manifest = JSON.parse(await cached("azerothangler-manifest.json", `${ANGLER}data/forever/manifest.json`));
+  const load = async (dataset: string) => {
+    const file: string = manifest.datasets[dataset].partitions[""].file;
+    return JSON.parse(await cached(`azerothangler-${file.split("/").slice(-2).join("-")}`, ANGLER + file));
+  };
+  const [rates, fish] = await Promise.all([load("game.catchRates"), load("game.fish")]);
+  return { rates, fish };
 }
 
 async function cached(name: string, url: string, gunzip = false): Promise<string> {
@@ -151,7 +166,7 @@ function toLoot(expected: Map<number, number>): LootYield {
 const hasLoot = ({ coin, loot }: LootYield) => coin > 0 || loot.length > 0;
 
 // The downloads do not depend on each other, so they run together.
-const [sql, zonesLua, unitsLua, objectsLua, areaCsv, overlayCsv, foreverJson] = await Promise.all([
+const [sql, zonesLua, unitsLua, objectsLua, areaCsv, overlayCsv, foreverJson, angler] = await Promise.all([
   cached(`${DUMP}.sql`, DUMP_URL, true),
   cached("pf-zones.lua", `${PFQUEST}/enUS/zones.lua`),
   cached("pf-units.lua", `${PFQUEST}/units.lua`),
@@ -159,6 +174,7 @@ const [sql, zonesLua, unitsLua, objectsLua, areaCsv, overlayCsv, foreverJson] = 
   cached(`AreaTable-${WAGO_BUILD}.csv`, AREA_TABLE_URL),
   cached(`WorldMapOverlay-${WAGO_BUILD}.csv`, MAP_OVERLAY_URL),
   cached("forever.json", FOREVER_DB_URL, true),
+  anglerData(),
 ]);
 const forever: ForeverDb = JSON.parse(foreverJson);
 const zoneNames = new Map(
@@ -221,6 +237,7 @@ const addSource = (source: WithoutZones<Source>, where: Map<number, Point[]>) =>
 
 const creatureRows = lootRows(sql, "creature_loot_template");
 const creatureLoot = indexLoot(creatureRows);
+const fishingRows = lootRows(sql, "fishing_loot_template");
 const stacks = averageStacks([...creatureRows, ...referenceRows]);
 const units = spawnsByZone(unitsLua);
 // forever-db's spots only count in zones pfQuest has spawns in, the zones with a Classic map.
@@ -254,9 +271,7 @@ for (const t of rows(sql, "creature_template")) {
   const seen = forever.seen[`c${id}`];
   if (seen) {
     // Containers already count as their contents, so a Forever rate for the container itself would count it twice.
-    const corrections = lootCorrections(itemCounts(drops), stacks, seen);
-    for (const item of corrections.keys()) if (containers.has(item)) corrections.delete(item);
-    drops.loot = corrected(drops.loot, corrections);
+    drops.loot = corrected(drops.loot, lootCorrections(itemCounts(drops), stacks, seen, (item) => !containers.has(item)));
   }
   const money = (Number(t.MinLootGold) + Number(t.MaxLootGold)) / 2;
   const gold = forever.gold[id];
@@ -370,7 +385,7 @@ for (const o of csv(overlayCsv)) {
   }
 }
 const fishingSkill = new Map(rows(sql, "skill_fishing_base_level").map((r) => [Number(r.entry), Number(r.skill)]));
-const fishingLoot = indexLoot(lootRows(sql, "fishing_loot_template"));
+const fishingLoot = indexLoot(fishingRows);
 for (const area of fishingLoot.keys()) {
   const zone = zoneOf(area);
   if (!zoneIds.has(zone) || !zoneNames.has(area)) continue;
@@ -386,6 +401,31 @@ for (const area of fishingLoot.keys()) {
     ...drops,
     zones: [[zone, 1]],
   });
+}
+
+// Open water of a zone with one fishing area blends the recorded catches. Zones with coastal subzones keep classic-db,
+// because the recorded mix does not say where in the zone a catch came from. Only fish AzerothAngler tracks change:
+// junk it does not track keeps its rate. Pool fish (AzerothAngler's school and pool fish, and fish classic-db only
+// gives from pools) keep theirs, since the recorded catches include pools. Seasonal fish keep theirs too: the catches
+// were recorded in one season.
+const SEASONAL = new Set([13755, 13756]);
+const areas = sources.filter((s) => s.kind === "fish");
+const openWater = new Set(areas.flatMap((area) => [...itemCounts(area).keys()]));
+const schools = new Set([
+  ...angler.fish.filter((f) => f.kind === "school" || f.spots.some((s) => s.water === "pool" || s.water === "school")).map((f) => f.itemId),
+  ...sources.filter((s) => s.kind === "pool").flatMap((pool) => [...itemCounts(pool).keys()].filter((item) => !openWater.has(item))),
+]);
+const tracked = new Set(angler.fish.map((f) => f.itemId));
+const fishingStacks = averageStacks(fishingRows);
+for (const area of areas) {
+  const zone = area.zones[0][0];
+  if (area.id !== zone || areas.some((other) => other !== area && other.zones[0][0] === zone)) continue;
+  const classic = itemCounts(area);
+  const schoolShare = [...schools].reduce((sum, item) => sum + (classic.get(item) ?? 0), 0);
+  const seen = zoneCatches(angler.rates, zone, schools, schoolShare);
+  if (!seen) continue;
+  const counts = (item: number) => tracked.has(item) && !schools.has(item) && !SEASONAL.has(item) && !containers.has(item);
+  area.loot = corrected(area.loot, lootCorrections(classic, fishingStacks, seen, counts));
 }
 
 const zones: Zone[] = [...zoneIds]
@@ -469,7 +509,7 @@ for (const s of sources) {
 }
 
 const world: World = {
-  source: `cmangos classic-db ${DUMP} blended with forever-db ${forever.meta.build} drop counts, spawns from pfQuest and forever-db, areas from wago.tools ${WAGO_BUILD}`,
+  source: `cmangos classic-db ${DUMP} blended with forever-db ${forever.meta.build} drop counts and AzerothAngler (Wowhead) catch counts, spawns from pfQuest and forever-db, areas from wago.tools ${WAGO_BUILD}`,
   zones,
   sources,
   lootTables,

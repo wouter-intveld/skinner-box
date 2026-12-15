@@ -4,7 +4,7 @@ Static Svelte 5 + TypeScript app (Vite, Bun) that ranks WoW Forever farming zone
 
 ## How data flows
 
-1. `scripts/build-data.ts` turns cmangos classic-db, pfQuest, forever-db and `data/sources/*.csv` (Blizzard tables from wago.tools, WoW Forever client build) into `public/data/world.json` at build time. `scripts/forever.ts` blends forever-db's kill counts into the classic-db rates.
+1. `scripts/build-data.ts` turns cmangos classic-db, pfQuest, forever-db and `data/sources/*.csv` (Blizzard tables from wago.tools, WoW Forever client build) into `public/data/world.json` at build time. `scripts/forever.ts` blends forever-db's kill counts and AzerothAngler's catch counts into the classic-db rates.
 2. The browser loads `world.json` once and fetches live prices from tk.gg per auction house.
 3. `src/lib/scoring.ts` and `src/lib/target.ts` combine both. Components only render what these modules return.
 

@@ -77,6 +77,7 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 | Prices, 24h volume, item icons | [auctionhouse.tk.gg](https://auctionhouse.tk.gg/data/) `/api/m/{market}` | Live in the browser, cached 15 minutes |
 | Loot tables, coin, levels, vendor prices, fishing loot and skill per area, container contents | [cmangos classic-db](https://github.com/cmangos/classic-db) `Full_DB` dump | Build time |
 | Drops and coin counted by WoW Forever players per mob, mobs and items new in Forever, map spots of mobs pfQuest has no spawns for | [forever-db](https://github.com/foreverfraddons/forever-db) `forever.json` from its latest release | Build time |
+| Open-water catches counted in WoW Forever per zone | [AzerothAngler](https://azerothangler.com/catch-rates) `data/forever/manifest.json` and the catch rates it names; the counts are Wowhead's WoW Forever fishing data, used with permission | Build time |
 | Which zone each fishing subzone belongs to, and where it lies on the map | `AreaTable` and `WorldMapOverlay` from [wago.tools](https://wago.tools/db2/AreaTable), WoW Forever client build 1.60.1.71427 | Build time |
 | Spawns per zone | [pfQuest](https://github.com/shagu/pfQuest) `db/units.lua`, `db/objects.lua` | Build time |
 | Herb and ore skill requirements | `data/sources/Lock.csv` from [wago.tools](https://wago.tools/db2/Lock), WoW Forever client build 1.60.1.71427 | Build time |
@@ -108,6 +109,8 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 - Catch chance does not shrink a pool's loot, since only a catch uses up the pool; it only costs time, which the pools-per-hour rate covers.
 - A target farm uses the same rules with the skill of the ranking that **Back to zones** opens: open water counts per cast at that skill's catch chance, and pools count only in zones whose fishing skill it reaches. Open water below the area's skill is left out.
 - Seasonal catches (Summer Bass, Winter Squid) are left out, like every other loot row with a condition.
+- Open water in a zone with one fishing area blends classic-db with the catches counted in WoW Forever (AzerothAngler, from Wowhead), in the same way as mob drops: a classic-db rate counts as 20 catches. A zone needs at least 200 recorded catches. Zones with coastal subzones keep classic-db, because the recorded catches do not say where in the zone they came from.
+- Only fish AzerothAngler tracks change. Junk it does not track keeps its classic-db rate, so a zone may catch less than one fish per cast where Forever players caught junk that classic-db does not list. Pool fish (schools, and fish classic-db only gives from pools) and seasonal fish keep their classic-db rate, because the recorded catches include pools and one season. The other fish share what is left after classic-db's pool fish.
 - Open water has no spawn points. On the Fishing map, a subzone is outlined where the game's world map outlines it, and the zone's pools you can fish are pinned, since their spots mark fishable water. A whole zone, and coasts and seas the world map does not outline, get no outline.
 
 ### Income breakdown
@@ -139,6 +142,6 @@ bun test
 
 ## License and disclaimer
 
-Skinner Box is licensed under the GNU General Public License v3.0 or later; see [LICENSE](LICENSE). The loot data it generates comes from [cmangos classic-db](https://github.com/cmangos/classic-db), which is also GPL-3.0, and [forever-db](https://github.com/foreverfraddons/forever-db), which is GPL-3.0 with its Drop Tables counts under CC BY-SA 4.0 (see its `LICENSE-DATA.txt`).
+Skinner Box is licensed under the GNU General Public License v3.0 or later; see [LICENSE](LICENSE). The loot data it generates comes from [cmangos classic-db](https://github.com/cmangos/classic-db), which is also GPL-3.0, and [forever-db](https://github.com/foreverfraddons/forever-db), which is GPL-3.0 with its Drop Tables counts under CC BY-SA 4.0 (see its `LICENSE-DATA.txt`). Open-water catch counts come from [AzerothAngler](https://azerothangler.com/) and Wowhead, used with permission.
 
 Skinner Box is a non-commercial fan project and is not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft and its game content are trademarks and copyrights of Blizzard Entertainment. Use the game data for non-commercial purposes only.

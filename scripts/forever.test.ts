@@ -1,8 +1,22 @@
 import { expect, test } from "bun:test";
-import { PRIOR_KILLS, averageStacks, blend, foreverLoot, killsOf, lootCorrections, zoneSpots, zonesByMap, type Seen } from "./forever";
+import {
+  MIN_CATCHES,
+  PRIOR_KILLS,
+  averageStacks,
+  blend,
+  foreverLoot,
+  killsOf,
+  lootCorrections,
+  zoneCatches,
+  zoneSpots,
+  zonesByMap,
+  type CatchRates,
+  type Seen,
+} from "./forever";
 import type { LootRow } from "./loot";
 
 const row = (item: number, minOrRef: number, max: number): LootRow => ({ entry: 1, item, chance: 50, group: 0, minOrRef, max, condition: 0 });
+const every = () => true;
 
 test("a classic-db rate counts as PRIOR_KILLS kills", () => {
   expect(blend(0, 0, 0.3)).toBeCloseTo(0.3);
@@ -23,20 +37,43 @@ test("average stacks come from direct rows only", () => {
 
 test("a seen item moves to the blend, in units of its average stack", () => {
   // Classic: 0.6 units per kill at 2 per stack, so a 30% rate. Forever: 100 of 180 corpses, 55.6%.
-  const corrections = lootCorrections(new Map([[10, 0.6]]), new Map([[10, 2]]), { 10: [100, 180] });
+  const corrections = lootCorrections(new Map([[10, 0.6]]), new Map([[10, 2]]), { 10: [100, 180] }, every);
   expect(0.6 + corrections.get(10)!).toBeCloseTo(blend(100, 180, 0.3) * 2);
 });
 
 test("an unseen common item drops toward zero, while an unseen rare item keeps its classic-db rate", () => {
   const seen: Seen = { 10: [50, 200] };
-  const corrections = lootCorrections(new Map([[11, 0.25], [12, 0.001]]), new Map(), seen);
+  const corrections = lootCorrections(new Map([[11, 0.25], [12, 0.001]]), new Map(), seen, every);
   expect(0.25 + corrections.get(11)!).toBeCloseTo((PRIOR_KILLS * 0.25) / (200 + PRIOR_KILLS));
   expect(corrections.has(12)).toBe(false);
 });
 
 test("an item only Forever drops is added at its blended rate", () => {
-  const corrections = lootCorrections(new Map(), new Map(), { 20: [30, 100] });
+  const corrections = lootCorrections(new Map(), new Map(), { 20: [30, 100] }, every);
   expect(corrections.get(20)).toBeCloseTo(30 / (100 + PRIOR_KILLS));
+});
+
+test("items the filter turns down keep their classic-db count, seen or not", () => {
+  const corrections = lootCorrections(new Map([[10, 0.5], [11, 0.5]]), new Map(), { 10: [0, 500], 12: [50, 500] }, (item) => item === 11);
+  expect([...corrections.keys()]).toEqual([11]);
+});
+
+const rates: CatchRates = {
+  zones: { 12: { totalCatches: 1000 }, 40: { totalCatches: MIN_CATCHES - 1 } },
+  ratesByFish: {
+    6291: [{ zoneId: 12, count: 600 }],
+    6358: [{ zoneId: 12, count: 200 }, { zoneId: 40, count: 50 }],
+  },
+};
+
+test("school catches leave a zone's counts, and the other fish share what classic-db leaves to them", () => {
+  // 200 of 1000 catches were school fish; classic-db gives school fish 10% of catches.
+  expect(zoneCatches(rates, 12, new Set([6358]), 0.1)).toEqual({ 6291: [540, 800] });
+});
+
+test("a zone below MIN_CATCHES has no counts", () => {
+  expect(zoneCatches(rates, 40, new Set(), 0)).toBeUndefined();
+  expect(zoneCatches(rates, 99, new Set(), 0)).toBeUndefined();
 });
 
 test("a mob classic-db does not know uses Forever's rates alone", () => {

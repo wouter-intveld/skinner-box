@@ -1,8 +1,9 @@
-// Drop counts recorded in WoW Forever, from forever-db's master `forever.json`, blended into the classic-db rates.
+// Counts recorded in WoW Forever, blended into the classic-db rates: mob drops from forever-db's master `forever.json`,
+// and open-water catches from AzerothAngler (Wowhead's Forever fishing data).
 //
-// forever-db counts per mob and item how many looted corpses held the item, not how many units dropped, so a Forever
-// rate times the item's average classic-db stack size is an expected count. A classic-db rate counts as PRIOR_KILLS
-// kills: with few Forever kills it dominates, and the Forever rate takes over as kills add up.
+// Both count how often a kill or catch held the item, not how many units it held, so a Forever rate times the item's
+// average classic-db stack size is an expected count. A classic-db rate counts as PRIOR_KILLS kills or catches: with
+// few recorded it dominates, and the Forever rate takes over as they add up.
 
 import type { LootRow } from "./loot";
 import type { Point } from "../src/lib/world";
@@ -29,9 +30,25 @@ export interface ForeverDb {
   iinfo: Record<string, [bonding: number, stack: number, maxCount: number, bagSlots: number, speed: number]>;
 }
 
+/** AzerothAngler's catches per zone, the parts the build reads. Zone ids are area ids, as in classic-db. */
+export interface CatchRates {
+  zones: Record<string, { totalCatches: number }>;
+  /** Per item id: catches of that item in each zone. */
+  ratesByFish: Record<string, { zoneId: number; count: number }[]>;
+}
+
+/** A fish AzerothAngler tracks; `school` fish and fish in `pool` water also come from pools. */
+export interface CatchFish {
+  itemId: number;
+  kind: "fish" | "school" | "trophy" | "treasure";
+  spots: { water: "inland" | "coastal" | "pool" | "school" }[];
+}
+
 export const PRIOR_KILLS = 20;
 /** Kills a mob classic-db does not know needs before its Forever counts are used on their own. */
 export const MIN_KILLS = 20;
+/** Catches a zone needs before its recorded mix counts, as AzerothAngler marks thinner zones. */
+export const MIN_CATCHES = 200;
 
 /** Average of `total` over `count` kills, with `prior` counting as PRIOR_KILLS kills. */
 export const blend = (total: number, count: number, prior: number) => (total + PRIOR_KILLS * prior) / (count + PRIOR_KILLS);
@@ -52,13 +69,19 @@ export function averageStacks(rows: LootRow[]): Map<number, number> {
 
 /**
  * What to add to classic-db's expected count per item (`classic`: own loot and shared tables together) to reach the
- * blend with Forever's counts. An item Forever never saw changes only when Forever should have seen it at least once,
- * so rare drops keep their classic-db rate until the kills say something about them.
+ * blend with Forever's counts, for the items `counts` accepts. An item Forever never saw changes only when Forever
+ * should have seen it at least once, so rare drops keep their classic-db rate until the kills say something about them.
  */
-export function lootCorrections(classic: Map<number, number>, stacks: Map<number, number>, seen: Seen): Map<number, number> {
+export function lootCorrections(
+  classic: Map<number, number>,
+  stacks: Map<number, number>,
+  seen: Seen,
+  counts: (item: number) => boolean,
+): Map<number, number> {
   const kills = killsOf(seen);
   const out = new Map<number, number>();
   for (const item of new Set([...classic.keys(), ...Object.keys(seen).map(Number)])) {
+    if (!counts(item)) continue;
     const stack = stacks.get(item) ?? 1;
     const expected = classic.get(item) ?? 0;
     const [drops, corpses] = seen[item] ?? [0, kills];
@@ -66,6 +89,23 @@ export function lootCorrections(classic: Map<number, number>, stacks: Map<number
     out.set(item, blend(drops, corpses, expected / stack) * stack - expected);
   }
   return out;
+}
+
+/**
+ * A zone's recorded catches as counts out of its catches that were not school fish, or undefined below MIN_CATCHES.
+ * School fish come from pools as well as open water, so they are left out, and the other fish share what remains after
+ * classic-db's school fish (`schoolShare`, per catch).
+ */
+export function zoneCatches(rates: CatchRates, zone: number, schools: Set<number>, schoolShare: number): Seen | undefined {
+  const total = rates.zones[zone]?.totalCatches ?? 0;
+  if (total < MIN_CATCHES) return undefined;
+  const counts = Object.entries(rates.ratesByFish).flatMap(([item, rows]) =>
+    rows.filter((r) => r.zoneId === zone).map((r): [number, number] => [Number(item), r.count]),
+  );
+  const others = total - counts.filter(([item]) => schools.has(item)).reduce((sum, [, n]) => sum + n, 0);
+  return Object.fromEntries(
+    counts.filter(([item]) => !schools.has(item)).map(([item, n]) => [item, [n * (1 - schoolShare), others]]),
+  );
 }
 
 /** Expected count per item for a mob classic-db does not know: Forever's rates alone. */
