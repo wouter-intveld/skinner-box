@@ -5,7 +5,7 @@
   import Pin from "./Pin.svelte";
   import { TOP_SOURCES } from "./Pin.svelte";
   import PriceChart from "./PriceChart.svelte";
-  import type { HistoryRange } from "./history";
+  import { hasPriceLine, type HistoryRange } from "./history";
   import { PriceHistoryLoader } from "./history.svelte";
   import Workspace from "./Workspace.svelte";
   import ZoneMap from "./ZoneMap.svelte";
@@ -220,7 +220,7 @@
             <p class="empty">Could not load price history: {prices.error}</p>
           {:else if !prices.history}
             <p class="empty">Loading price history…</p>
-          {:else if prices.history.points.length < 2}
+          {:else if !hasPriceLine(prices.history)}
             <p class="empty">No price history for this item at this auction house yet.</p>
           {:else}
             <PriceChart history={prices.history} />

@@ -19,6 +19,10 @@ export interface PriceHistory {
   step: number;
 }
 
+/** Whether a chart has something to draw: two points or more, at least one of them with a price. */
+export const hasPriceLine = ({ points }: PriceHistory): boolean =>
+  points.length > 1 && points.some((p) => p.ask !== null || p.avg !== null);
+
 export interface ItemHistoryResponse {
   series: { t: number[]; ask: (number | null)[]; sold: (number | null)[]; value: (number | null)[] };
   daily: { f: string[]; rows: (number | null)[][] };

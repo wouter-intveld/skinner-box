@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { dailyPoints, fetchHistory, hourlyPoints, mergeHistories, type ItemHistoryResponse } from "../../src/lib/history";
+import { dailyPoints, fetchHistory, hasPriceLine, hourlyPoints, mergeHistories, type ItemHistoryResponse } from "../../src/lib/history";
 
 const HOUR = 3600_000;
 
@@ -55,6 +55,16 @@ test("rejects malformed history", async () => {
     answer(body);
     await expect(fetchHistory(["eu-2-111"], 1, "all")).rejects.toThrow("tk.gg history for eu-2-111: unexpected response");
   }
+});
+
+test("a chart needs two points and a price in one of them", () => {
+  const empty = { ask: null, avg: null, sold: null };
+  const line = (...points: { ask: number | null; avg: number | null; sold: number | null }[]) =>
+    hasPriceLine({ points: points.map((p, i) => ({ t: i * HOUR, ...p })), step: HOUR });
+  expect(line(empty, empty)).toBe(false);
+  expect(line({ ...empty, ask: 500 })).toBe(false);
+  expect(line(empty, { ...empty, ask: 500 })).toBe(true);
+  expect(line({ ...empty, avg: 450, sold: 2 }, empty)).toBe(true);
 });
 
 test("merging houses per hour keeps the cheapest ask, adds volume and weights the sale price", () => {
