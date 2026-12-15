@@ -42,6 +42,8 @@ if (process.argv.includes("--if-stale") && fresh) {
   ]);
   const { world, spawns, counts, summary } = build({ classic, pfQuest, wago, forever, angler });
   checkFloors(counts);
+  // Without it the output counts as stale, so a build that stops while writing runs again next time.
+  await rm(FINGERPRINT, { force: true });
   await Bun.write(OUT, JSON.stringify(world));
   await rm(SPAWNS_DIR, { recursive: true, force: true });
   for (const [zone, points] of spawns) await Bun.write(`${SPAWNS_DIR}/${zone}.json`, JSON.stringify(points));
