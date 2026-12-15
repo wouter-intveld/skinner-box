@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { TIP_MARGIN, tipLeft } from "./tipPosition";
+import { TIP_MARGIN, tipLeft } from "../../src/lib/tipPosition";
 
 test("a tooltip opens right of the pointer, or left of it when the right side has no room", () => {
   expect(tipLeft(100, 300, 1440)).toBe(118);

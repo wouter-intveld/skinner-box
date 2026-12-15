@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { itemSources } from "./target";
-import { item, ORACLE_RATE, oraclePrices, oracleWorld } from "./testFixtures";
-import { forSession } from "./session";
+import { itemSources } from "../../src/lib/target";
+import { item, ORACLE_RATE, oraclePrices, oracleWorld } from "../fixtures";
+import { forSession } from "../../src/lib/session";
 import {
   AH_CUT,
   catchChance,
@@ -17,8 +17,8 @@ import {
   type MarketPrice,
   type Filter,
   sourceLoot,
-} from "./scoring";
-import type { Source, World } from "./world";
+} from "../../src/lib/scoring";
+import type { Source, World } from "../../src/lib/world";
 
 test("sells on the AH up to what the market absorbs, vendors the rest", () => {
   const r = itemGoldPerHour(item(10), 5, { ask: 1000, sold24: 1000, vol24: 48 });

@@ -1,13 +1,13 @@
 import { beforeEach, expect, test } from "bun:test";
-import { encodeFarmQuery, parseFarmQuery } from "./farmView";
-import { Navigation, savedView, withKind, type HistoryPort } from "./navigation.svelte";
-import { parsePrefs } from "./prefs";
-import { priceZones, zoneYields } from "./scoring";
-import { forSession } from "./session";
-import { createSettings } from "./settings.svelte";
-import { mob } from "./testFixtures";
-import { viewActions } from "./viewActions";
-import type { World } from "./world";
+import { encodeFarmQuery, parseFarmQuery } from "../../src/lib/farmView";
+import { Navigation, savedView, withKind, type HistoryPort } from "../../src/lib/navigation.svelte";
+import { parsePrefs } from "../../src/lib/prefs";
+import { priceZones, zoneYields } from "../../src/lib/scoring";
+import { forSession } from "../../src/lib/session";
+import { createSettings } from "../../src/lib/settings.svelte";
+import { mob } from "../fixtures";
+import { viewActions } from "../../src/lib/viewActions";
+import type { World } from "../../src/lib/world";
 
 // An older saved blob: a numeric target and no sort fields. Rewriting it in the current shape would be a write.
 const SEED = JSON.stringify({ settings: { kind: "mob", minLevel: 55, maxLevel: 60, actionsPerHour: 75 }, target: 2589 });

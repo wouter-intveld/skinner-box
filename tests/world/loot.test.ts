@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { containerCoin, expectedLoot, indexLoot, openContainers, type LootRow } from "./loot";
+import { containerCoin, expectedLoot, indexLoot, openContainers, type LootRow } from "../../scripts/world/loot";
 
 const row = (r: Partial<LootRow> & Pick<LootRow, "entry" | "item">): LootRow => ({
   chance: 100,

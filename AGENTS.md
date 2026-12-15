@@ -11,8 +11,8 @@ Static Svelte 5 + TypeScript app (Vite, Bun) that ranks WoW Forever farming zone
 ## Rules
 
 - Use Bun for everything (`bun install`, `bun test`, `bun run <script>`); there is no npm or Node setup.
-- Keep logic in plain `src/lib/*.ts` modules with a `*.test.ts` beside them. Tests build a small synthetic world, not the real `world.json`.
-- Reactive `*.svelte.ts` modules get tests beside them too: `bunfig.toml` preloads `scripts/svelte-test-preload.ts`, which compiles their runes. Drive async behaviour with fetches the test answers explicitly, not with sleeps (see `market.test.ts`).
+- Keep logic in plain `src/lib/*.ts` modules. Tests live in `tests/`, never beside the code: `tests/lib/` covers `src/lib/`, and `tests/sources/` and `tests/world/` cover the folders of that name in `scripts/`. Shared test data is in `tests/fixtures.ts`. Tests build a small synthetic world, not the real `world.json`.
+- Reactive `*.svelte.ts` modules get tests too: `bunfig.toml` preloads `tests/svelte-preload.ts`, which compiles their runes. Drive async behaviour with fetches the test answers explicitly, not with sleeps (see `market.test.ts`).
 - `world.json` is generated and gitignored. Change its shape in `scripts/world/` and the shared types in `src/lib/world.ts` together, then run `bun run data`. `predev` and `prebuild` regenerate the data when it is missing or when the build's code or `data/sources/*.csv` changed (hash in `.cache/world-inputs.sha256`). Build code in `scripts/sources/` and `scripts/world/` counts as an input by itself; add anything the build imports from elsewhere to `INPUTS` in `scripts/build-data.ts` and to the data layer of the `Dockerfile`.
 - Put a new data source in its own adapter in `scripts/sources/`, and test `scripts/world/` with small typed sources, as `build.test.ts` does.
 - `bun run data` reuses downloads in `$TMPDIR/skinner-box` forever. Delete that directory to fetch fresh sources.

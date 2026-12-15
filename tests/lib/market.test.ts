@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { MarketPrices } from "./market.svelte";
-import type { Market } from "./prices";
+import { MarketPrices } from "../../src/lib/market.svelte";
+import type { Market } from "../../src/lib/prices";
 
 interface Call {
   url: string;

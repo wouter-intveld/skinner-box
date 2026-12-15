@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { encodeFarmQuery, parseFarmQuery, withRank, type FarmView, type RankedView } from "./farmView";
-import { Navigation, browserHistory, editFilter, fitsSaved, targetView, withKind, zoneView, type HistoryPort } from "./navigation.svelte";
-import { parsePrefs, type Prefs } from "./prefs";
-import { mob } from "./testFixtures";
-import type { Item, World } from "./world";
+import { encodeFarmQuery, parseFarmQuery, withRank, type FarmView, type RankedView } from "../../src/lib/farmView";
+import { Navigation, browserHistory, editFilter, fitsSaved, targetView, withKind, zoneView, type HistoryPort } from "../../src/lib/navigation.svelte";
+import { parsePrefs, type Prefs } from "../../src/lib/prefs";
+import { mob } from "../fixtures";
+import type { Item, World } from "../../src/lib/world";
 const world: World = {
   source: "test",
   zones: [

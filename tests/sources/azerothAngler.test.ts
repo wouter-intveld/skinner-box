@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { anglerFile, parseCatchFish, parseCatchRates } from "./azerothAngler";
+import { anglerFile, parseCatchFish, parseCatchRates } from "../../scripts/sources/azerothAngler";
 
 test("AzerothAngler's manifest must keep its schema, and its tables their fields", () => {
   const manifest = { schema: 1, datasets: { "game.fish": { partitions: { "": { file: "data/forever/game.fish/all.1.json" } } } } };

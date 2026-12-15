@@ -1,5 +1,5 @@
-import type { MarketPrice } from "./scoring";
-import type { Item, Mob, World } from "./world";
+import type { MarketPrice } from "../src/lib/scoring";
+import type { Item, Mob, World } from "../src/lib/world";
 
 /** A synthetic level 50-52 mob in Winterspring (zone 618), shared by the farm view and navigation tests. */
 export const mob = (id: number): Mob => ({ kind: "mob", id, name: `mob ${id}`, zones: [[618, 4]], loot: [], refs: [], level: [50, 52], elite: false, hostile: true, respawn: 1, coin: 0 });

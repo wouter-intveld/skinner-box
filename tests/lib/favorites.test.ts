@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { describeFavorite, favoriteQuery, parseFavorites, serializeFavorites, withFavorite } from "./favorites";
-import type { World } from "./world";
+import { describeFavorite, favoriteQuery, parseFavorites, serializeFavorites, withFavorite } from "../../src/lib/favorites";
+import type { World } from "../../src/lib/world";
 
 const world = {
   source: "test",

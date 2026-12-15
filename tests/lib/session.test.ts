@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { itemGoldPerHour } from "./scoring";
-import { forSession, formatCount, parseMinutes } from "./session";
-import type { Item } from "./world";
+import { itemGoldPerHour } from "../../src/lib/scoring";
+import { forSession, formatCount, parseMinutes } from "../../src/lib/session";
+import type { Item } from "../../src/lib/world";
 
 // itemGoldPerHour reads only these two fields.
 const cloth = { vendor: 10, soulbound: false } as Item;

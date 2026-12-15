@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { FAVORITES_KEY } from "./favorites";
-import { FavoriteList, browserFavorites } from "./favorites.svelte";
+import { FAVORITES_KEY } from "../../src/lib/favorites";
+import { FavoriteList, browserFavorites } from "../../src/lib/favorites.svelte";
 
 const stored = (views: string[], version = 2) => JSON.stringify({ version, views });
 const legacy = (views: string[]) => stored(views, 1);

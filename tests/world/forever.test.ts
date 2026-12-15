@@ -12,10 +12,10 @@ import {
   zoneMapAreas,
   zoneSpots,
   zonesByMap,
-} from "./forever";
-import type { CatchRates } from "../sources/azerothAngler";
-import type { Seen } from "../sources/foreverDb";
-import type { LootRow } from "./loot";
+} from "../../scripts/world/forever";
+import type { CatchRates } from "../../scripts/sources/azerothAngler";
+import type { Seen } from "../../scripts/sources/foreverDb";
+import type { LootRow } from "../../scripts/world/loot";
 
 const row = (item: number, minOrRef: number, max: number): LootRow => ({ entry: 1, item, chance: 50, group: 0, minOrRef, max, condition: 0 });
 const every = () => true;

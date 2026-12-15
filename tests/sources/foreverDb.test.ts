@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseForeverDb } from "./foreverDb";
+import { parseForeverDb } from "../../scripts/sources/foreverDb";
 
 const db = () => ({
   meta: { build: "2026-12-14" },

@@ -20,7 +20,7 @@ const INPUTS = ["scripts/build-data.ts", "scripts/sources/*.ts", "scripts/world/
 /** Hash of the build's code and committed sources. Downloads are left out: they are cached by name. */
 async function inputsHash(): Promise<string> {
   const hasher = new Bun.CryptoHasher("sha256");
-  const files = INPUTS.flatMap((pattern) => [...new Bun.Glob(pattern).scanSync()]).filter((path) => !path.endsWith(".test.ts"));
+  const files = INPUTS.flatMap((pattern) => [...new Bun.Glob(pattern).scanSync()]);
   for (const path of files.sort()) {
     hasher.update(path);
     hasher.update(await Bun.file(path).arrayBuffer());

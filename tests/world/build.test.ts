@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { item } from "../../src/lib/testFixtures";
+import { item } from "../fixtures";
 import type { Mob } from "../../src/lib/world";
-import { build, type Sources } from "./build";
-import type { LootRow } from "./loot";
+import { build, type Sources } from "../../scripts/world/build";
+import type { LootRow } from "../../scripts/world/loot";
 
 const row = (r: Partial<LootRow> & Pick<LootRow, "entry" | "item">): LootRow => ({ chance: 100, group: 0, minOrRef: 1, max: 1, condition: 0, ...r });
 

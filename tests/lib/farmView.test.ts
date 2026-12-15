@@ -9,10 +9,10 @@ import {
   type FarmResult,
   type FarmView,
   type RankedView,
-} from "./farmView";
-import { DEFAULT_SETTINGS, parsePrefs } from "./prefs";
-import { mob } from "./testFixtures";
-import type { Item, World } from "./world";
+} from "../../src/lib/farmView";
+import { DEFAULT_SETTINGS, parsePrefs } from "../../src/lib/prefs";
+import { mob } from "../fixtures";
+import type { Item, World } from "../../src/lib/world";
 const world: World = {
   source: "test",
   zones: [{ id: 618, name: "Winterspring" }],

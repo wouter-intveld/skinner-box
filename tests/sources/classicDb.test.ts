@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { regularCreatures, respawnTimes, spawnEntries } from "./classicDb";
+import { regularCreatures, respawnTimes, spawnEntries } from "../../scripts/sources/classicDb";
 
 const table = (name: string, columns: string[], values: string) =>
   `CREATE TABLE \`${name}\` (\n${columns.map((c) => `  \`${c}\` int`).join(",\n")}\n) ENGINE=MyISAM;\nINSERT INTO \`${name}\` VALUES ${values};\n`;

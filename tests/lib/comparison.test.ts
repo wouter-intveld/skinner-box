@@ -10,10 +10,10 @@ import {
   settledRows,
   toggleCompared,
   type Comparison,
-} from "./comparison";
-import type { FarmFilter, FarmView } from "./farmView";
-import { priceZones, rankByIncome, zoneYields, type MarketPrice } from "./scoring";
-import { ORACLE_RATE, oraclePrices, oracleWorld } from "./testFixtures";
+} from "../../src/lib/comparison";
+import type { FarmFilter, FarmView } from "../../src/lib/farmView";
+import { priceZones, rankByIncome, zoneYields, type MarketPrice } from "../../src/lib/scoring";
+import { ORACLE_RATE, oraclePrices, oracleWorld } from "../fixtures";
 
 const A = 1;
 const B = 2;

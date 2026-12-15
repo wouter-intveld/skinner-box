@@ -1,2 +1,2 @@
 [test]
-preload = ["./scripts/svelte-test-preload.ts"]
+preload = ["./tests/svelte-preload.ts"]

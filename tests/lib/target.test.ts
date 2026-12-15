@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import type { Rates } from "./scoring";
-import { fishingNeeded, itemSources, mobZones, targetZones } from "./target";
-import type { Item, Source, World } from "./world";
+import type { Rates } from "../../src/lib/scoring";
+import { fishingNeeded, itemSources, mobZones, targetZones } from "../../src/lib/target";
+import type { Item, Source, World } from "../../src/lib/world";
 
 const ITEM = 100;
 const mob = (id: number, zones: Source["zones"], loot: Source["loot"], refs: Source["refs"] = []): Source => ({

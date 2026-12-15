@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from "bun:test";
-import { createMinutesField } from "./minutesField.svelte";
-import { parsePrefs } from "./prefs";
-import { createSettings } from "./settings.svelte";
+import { createMinutesField } from "../../src/lib/minutesField.svelte";
+import { parsePrefs } from "../../src/lib/prefs";
+import { createSettings } from "../../src/lib/settings.svelte";
 
 let raw: string;
 let reads = 0;

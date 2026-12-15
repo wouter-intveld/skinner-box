@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_MARKET, LIMITS, parsePrefs, type Prefs } from "./prefs";
+import { DEFAULT_MARKET, LIMITS, parsePrefs, type Prefs } from "../../src/lib/prefs";
 
 const defaults = parsePrefs(null);
 const withSettings = (settings: Record<string, unknown>) => parsePrefs(JSON.stringify({ settings })).settings;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { csv, rows } from "./sql";
+import { csv, rows } from "../../scripts/sources/sql";
 
 const create = "CREATE TABLE `t` (\n  `id` int(11) NOT NULL,\n  `name` text,\n  `n` int(11)\n) ENGINE=MyISAM;\n";
 const dump = (values: string) => create + "INSERT INTO `t` VALUES " + values;

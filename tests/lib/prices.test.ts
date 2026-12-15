@@ -10,7 +10,7 @@ import {
   type Overview,
   resolveHouses,
   validMarketKey,
-} from "./prices";
+} from "../../src/lib/prices";
 
 const overview: Overview = {
   t: 1000,

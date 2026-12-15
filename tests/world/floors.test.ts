@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { FLOORS, checkFloors } from "./floors";
+import { FLOORS, checkFloors } from "../../scripts/world/floors";
 
 test("counts below their floors stop the build, naming each with both numbers", () => {
   expect(() => checkFloors(FLOORS)).not.toThrow();

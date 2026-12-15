@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { PriceHistory } from "./history";
-import { PriceHistoryLoader } from "./history.svelte";
+import type { PriceHistory } from "../../src/lib/history";
+import { PriceHistoryLoader } from "../../src/lib/history.svelte";
 
 const history = (t: number): PriceHistory => ({ points: [{ t, ask: 1, avg: null, sold: null }], step: 1 });
 

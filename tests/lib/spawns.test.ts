@@ -1,6 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { ZoneSpawnLoader, spawnRequests } from "./spawns.svelte";
-import type { ZoneSpawns } from "./world";
+import { ZoneSpawnLoader, spawnRequests } from "../../src/lib/spawns.svelte";
+import type { ZoneSpawns } from "../../src/lib/world";
 
 // Every test gets its own request cache, so a rerun downloads again instead of reusing an earlier answer.
 const loader = () => new ZoneSpawnLoader(spawnRequests());

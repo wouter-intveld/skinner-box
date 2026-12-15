@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { dailyPoints, fetchHistory, hourlyPoints, mergeHistories, type ItemHistoryResponse } from "./history";
+import { dailyPoints, fetchHistory, hourlyPoints, mergeHistories, type ItemHistoryResponse } from "../../src/lib/history";
 
 const HOUR = 3600_000;
 

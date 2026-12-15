@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { reframedZones } from "./wago";
+import { reframedZones } from "../../scripts/sources/wago";
 
 const maps = (...rows: string[]) => ["AreaID,UiMin_0,UiMax_0,Region_0,Region_1,Region_3,Region_4", ...rows].join("\n");
 

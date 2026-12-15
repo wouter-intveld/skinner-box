@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { formatExpected } from "./format";
+import { formatExpected } from "../../src/lib/format";
 
 test("an expected count below one stays a quantity, not a chance", () => {
   expect(formatExpected(0.6212, "kill")).toBe("0.62 per kill");

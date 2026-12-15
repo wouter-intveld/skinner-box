@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { objectAppearances } from "./objectSpawns";
+import { objectAppearances } from "../../scripts/sources/objectSpawns";
 
 type Values = (string | number)[][];
 const table = (name: string, columns: string[], values: Values) =>
