@@ -11,7 +11,7 @@ import {
   type RankedView,
 } from "./farmView";
 import { KINDS, LIMITS, parseSettings, skillLimit, type Prefs } from "./prefs";
-import { zoneYields } from "./scoring";
+import { farmable } from "./scoring";
 import type { Target } from "./target";
 import type { Mob, SourceKind, World } from "./world";
 
@@ -89,7 +89,7 @@ export function withKind(view: RankedView, kind: SourceKind, prefs: Prefs): Rank
  * the levels on screen, the levels widen to the zone's mobs. Then the other kinds as filtered, then the widened mobs.
  */
 export function zoneView(from: RankedView, zone: number, world: World, prefs: Prefs): RankedView | undefined {
-  const ranks = (view: RankedView) => zoneYields(world, view.filter).some((y) => y.zone.id === zone);
+  const ranks = (view: RankedView) => farmable(world, view.filter).has(zone);
   const mobs = world.sources.filter((s): s is Mob => s.kind === "mob" && !s.unranked && s.zones.some(([id]) => id === zone));
   const widened = (view: RankedView): RankedView | undefined => {
     if (!mobs.length) return undefined;

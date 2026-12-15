@@ -32,13 +32,17 @@ export interface ItemYield {
   goldPerHour: number;
 }
 
-export interface SourceShare {
+/** A source where it can be farmed: its spawns in one zone. */
+export interface Placement {
   source: Source;
   spawns: number;
   /** Nodes that appear in the zone per hour; only herbs and ore have it. */
   perHour?: number;
-  /** Share of casts that catch something; 1 for anything but open water. */
+  /** Share of casts that catch something at the fishing skill; 1 for anything but open water. */
   catches: number;
+}
+
+export interface SourceShare extends Placement {
   perAction: number;
 }
 
@@ -49,7 +53,7 @@ export interface ZoneYield {
   coinPerAction: number;
   unitsPerAction: Map<number, number>;
   /** Every eligible source. Open water yields only from the first area; the others are alternatives. */
-  sources: { source: Source; spawns: number; perHour?: number; catches: number }[];
+  sources: Placement[];
   /** Kills or gathers per hour the zone's spawns allow; absent for pools and open water, which keep their own rate. */
   respawnsPerHour?: number;
 }
@@ -89,10 +93,37 @@ export function catchChance(skill: number, areaSkill: number): number {
   return skill < areaSkill ? 0 : Math.min(1, (skill - areaSkill + 5) / 100);
 }
 
-/** Pools need the fishing skill of the zone they spawn in, so `zoneYields` checks them per zone. */
-export function eligible(source: Source, f: Filter): boolean {
+/** Fishing skill a source needs in a zone: open water names its own and pools use the zone's. Undefined for the rest. */
+export function fishingSkill(source: Source, zone: Zone): number | undefined {
+  if (source.kind === "fish") return source.skill;
+  return source.kind === "pool" ? (zone.fishing ?? 0) : undefined;
+}
+
+/** Where sources can be farmed at a fishing skill, per zone id and in their own order. Water the skill does not reach is left out. */
+export function placements(world: World, sources: Iterable<Source>, fishing: number): Map<number, Placement[]> {
+  const zones = new Map(world.zones.map((z) => [z.id, z]));
+  const byZone = new Map<number, Placement[]>();
+  for (const source of sources) {
+    for (const [id, spawns, perHour] of source.zones) {
+      const zone = zones.get(id);
+      if (!zone || (fishingSkill(source, zone) ?? 0) > fishing) continue;
+      const placement = { source, spawns, perHour, catches: source.kind === "fish" ? catchChance(fishing, source.skill) : 1 };
+      const placed = byZone.get(id);
+      if (placed) placed.push(placement);
+      else byZone.set(id, [placement]);
+    }
+  }
+  return byZone;
+}
+
+/** What the filter lets you farm, per zone id. */
+export const farmable = (world: World, filter: Filter): Map<number, Placement[]> =>
+  placements(world, world.sources.filter((s) => eligible(s, filter)), filter.skill);
+
+/** Fishing skill is left to `placements`, since pools need that of the zone they spawn in. */
+function eligible(source: Source, f: Filter): boolean {
   if (source.kind !== f.kind) return false;
-  if (source.kind === "pool") return true;
+  if (source.kind === "fish" || source.kind === "pool") return true;
   if (source.kind !== "mob") return source.skill <= f.skill;
   return !source.unranked && source.level[1] >= f.minLevel && source.level[0] <= f.maxLevel && (f.elites || !source.elite);
 }
@@ -144,21 +175,21 @@ export function sourceValuer(world: World, prices: Map<number, MarketPrice>): So
     lootValue(source) + source.refs.reduce((sum, [table, rolls]) => sum + rolls * tableValue(table), 0);
 }
 
-type Present = { source: Source; spawns: number; perHour?: number };
+type Spots = Omit<Placement, "catches">;
 
 /** How often a source can be farmed in a zone: respawns per hour, or its number of spots for pools and open water. */
-export function availability({ source, spawns, perHour }: Present): number {
+export function availability({ source, spawns, perHour }: Spots): number {
   return source.kind === "mob" ? (spawns * 3600) / source.respawn : (perHour ?? spawns);
 }
 
 /** Kills or gathers per hour spawns of one kind allow; undefined for pools and open water. */
-export const respawnsPerHour = (sources: Present[]): number | undefined =>
+export const respawnsPerHour = (sources: Spots[]): number | undefined =>
   sources.some(({ source }) => source.kind === "fish" || source.kind === "pool")
     ? undefined
     : sources.reduce((sum, s) => sum + availability(s), 0);
 
 /** Keep the chosen fishing area first on the map and list. Rank other sources by uncapped value per action. */
-export function sourceShares(sources: ZoneYield["sources"], value: SourceValuer): SourceShare[] {
+export function sourceShares(sources: Placement[], value: SourceValuer): SourceShare[] {
   const shares = sources.map((s) => ({ ...s, perAction: s.catches * value(s.source) }));
   const chosen = shares[0]?.source.kind === "fish" ? shares.shift() : undefined;
   shares.sort((a, b) => b.perAction - a.perAction);
@@ -168,22 +199,11 @@ export function sourceShares(sources: ZoneYield["sources"], value: SourceValuer)
 
 /** One yield per zone, or per open-water area because you fish from one spot. */
 export function zoneYields(world: World, filter: Filter): ZoneYield[] {
-  const byZone = new Map<number, Present[]>();
-  for (const source of world.sources) {
-    if (!eligible(source, filter)) continue;
-    for (const [zone, spawns, perHour] of source.zones) {
-      const present = byZone.get(zone);
-      if (present) present.push({ source, spawns, perHour });
-      else byZone.set(zone, [{ source, spawns, perHour }]);
-    }
-  }
-
-  const catchesOf = (source: Source) => (source.kind === "fish" ? catchChance(filter.skill, source.skill) : 1);
+  const byZone = farmable(world, filter);
   const yields: ZoneYield[] = [];
   for (const zone of world.zones) {
-    const present = byZone.get(zone.id)?.filter(({ source }) => source.kind !== "pool" || (zone.fishing ?? 0) <= filter.skill);
-    if (!present?.length) continue;
-    const sources = present.map((s) => ({ ...s, catches: catchesOf(s.source) }));
+    const sources = byZone.get(zone.id);
+    if (!sources) continue;
     const spawns = sources.reduce((sum, s) => sum + s.spawns, 0);
     if (filter.kind === "fish") {
       for (const area of sources) {

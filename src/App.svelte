@@ -35,6 +35,7 @@
   import { DEFAULT_MARKET, KINDS, LIMITS, skillLimit } from "./lib/prefs";
   import { validMarketKey } from "./lib/prices";
   import {
+    farmable,
     itemYields,
     priceZones,
     rankByIncome,
@@ -128,9 +129,8 @@
   const detailSources = $derived(detailYield && value ? sourceShares(detailYield.sources, value) : []);
   // Open water has few places to pin, so its map adds the zone's pools you can fish: their spots mark fishable water.
   const poolShares = $derived.by(() => {
-    if (!world || !value || filter?.kind !== "fish") return [];
-    const pools = zoneYields(world, { ...filter, kind: "pool" }).find((y) => y.zone.id === detailId);
-    return pools ? sourceShares(pools.sources, value) : [];
+    if (!world || !value || filter?.kind !== "fish" || detailId === undefined) return [];
+    return sourceShares(farmable(world, { ...filter, kind: "pool" }).get(detailId) ?? [], value);
   });
   const mapSources = $derived([...detailSources, ...poolShares]);
   const detailItems = $derived(
