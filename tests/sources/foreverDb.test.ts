@@ -16,7 +16,17 @@ const db = () => ({
 });
 
 test("a forever-db file in the shape the build reads passes", () => {
-  expect(parseForeverDb(db()).seen.c100[2589]).toEqual([3, 40]);
+  const { seen, gold, npc, zbord } = parseForeverDb(db());
+  expect(seen.c100[2589]).toEqual([3, 40]);
+  expect(gold[100]).toEqual({ average: 57, kills: 64 });
+  expect(npc[100]).toEqual({ name: "Kobold Vermin", minLevel: 1, maxLevel: 2, rank: 0 });
+  expect(zbord[9]).toEqual({ ui: null });
+});
+
+test("fields a short row leaves out are unknown, not missing", () => {
+  const { npc, item } = parseForeverDb({ ...db(), npc: { 100: [] }, item: { 293714: ["Damaged Undermine Supply Crate", 1, 0] } });
+  expect(npc[100]).toEqual({ name: null, minLevel: null, maxLevel: null, rank: null });
+  expect(item[293714]).toEqual({ name: "Damaged Undermine Supply Crate", quality: 1, requiredLevel: 0, level: null, cls: null, sub: null, slot: null });
 });
 
 test("forever-db changes the build would misread stop it, naming the table and key", () => {

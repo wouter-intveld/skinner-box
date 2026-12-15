@@ -94,12 +94,12 @@ test("a mob classic-db does not know uses Forever's rates alone", () => {
 });
 
 test("only areas on a zone map count as zones, not instances or continents", () => {
-  const umap = { 1413: ["The Barrens", 1414, 3], 2521: ["Zephras Isle", 947, 3], 1581: ["The Deadmines", 1436, 4] } as Record<string, [string, number, number]>;
-  expect(zoneMapAreas({ zbord: { 17: { ui: 1413 }, 16593: { ui: 2521 }, 1581: { ui: 1581 }, 9: {} }, umap })).toEqual([17, 16593]);
+  const umap = { 1413: { type: 3 }, 2521: { type: 3 }, 1581: { type: 4 } };
+  expect(zoneMapAreas({ zbord: { 17: { ui: 1413 }, 16593: { ui: 2521 }, 1581: { ui: 1581 }, 9: { ui: null } }, umap })).toEqual([17, 16593]);
 });
 
 test("spots land in the zone their map shows, in percent, and maps of unknown zones are left out", () => {
-  const zones = zonesByMap({ 17: { ui: 1413 }, 16593: { ui: 2521 }, 9999: {} }, new Set([17, 9999]));
+  const zones = zonesByMap({ 17: { ui: 1413 }, 16593: { ui: 2521 }, 9999: { ui: null } }, new Set([17, 9999]));
   expect([...zones]).toEqual([["1413", 17]]);
   const spots = zoneSpots({ 1413: [254, 898, 261, 919], 2521: [100, 100] }, zones);
   expect([...spots]).toEqual([[17, [[25.4, 89.8], [26.1, 91.9]]]]);

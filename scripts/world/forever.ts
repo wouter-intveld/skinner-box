@@ -96,13 +96,13 @@ const ZONE_MAP = 3;
 /** Areas whose UiMap is a zone map, not an instance, a city district or a continent. */
 export const zoneMapAreas = (forever: Pick<ForeverDb, "zbord" | "umap">) =>
   Object.entries(forever.zbord)
-    .filter(([, { ui }]) => ui !== undefined && forever.umap[ui]?.[2] === ZONE_MAP)
+    .filter(([, { ui }]) => ui !== null && forever.umap[ui]?.type === ZONE_MAP)
     .map(([area]) => Number(area));
 
 /** The zone each UiMap shows, for the zones in `known`. */
 export function zonesByMap(zbord: ForeverDb["zbord"], known: Set<number>): Map<string, number> {
   const zones = new Map<string, number>();
-  for (const [area, { ui }] of Object.entries(zbord)) if (ui !== undefined && known.has(Number(area))) zones.set(String(ui), Number(area));
+  for (const [area, { ui }] of Object.entries(zbord)) if (ui !== null && known.has(Number(area))) zones.set(String(ui), Number(area));
   return zones;
 }
 

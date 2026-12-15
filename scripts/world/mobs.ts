@@ -45,7 +45,7 @@ export function mobs({ classic, pfQuest, wago, forever }: MobInput, book: LootBo
     const missing = !classic.respawn.has(id);
     const hasRegularSpawn = classic.regular.has(id) || (missing && killsOf(seen ?? {}) >= MIN_KILLS);
     const gold = forever.gold[id];
-    drops.coin += gold?.[3] ? blend(gold[0] * gold[3], gold[3], creature.money) : creature.money;
+    drops.coin += gold?.kills ? blend(gold.average * gold.kills, gold.kills, creature.money) : creature.money;
     if (!yieldsAnything(drops)) continue;
     add(
       {
@@ -72,11 +72,11 @@ export function mobs({ classic, pfQuest, wago, forever }: MobInput, book: LootBo
     if (!key.startsWith("c") || known.has(id) || !npc || forever.nfac[id] || killsOf(seen) < MIN_KILLS) continue;
     const where = zones.spots(id);
     // A mob without a name or known levels cannot be shown or filtered by level, so it stays out.
-    const [name, , minLevel, maxLevel, rank] = npc;
+    const { name, minLevel, maxLevel, rank } = npc;
     if (!where.size || name === null || minLevel === null || maxLevel === null) continue;
     const drops = book.toLoot(foreverLoot(stacks, seen));
     const gold = forever.gold[id];
-    if (gold?.[3]) drops.coin += gold[0];
+    if (gold?.kills) drops.coin += gold.average;
     add({ kind: "mob", id, name, level: [minLevel, maxLevel], elite: (rank ?? 0) > 0, hostile: true, respawn: DEFAULT_RESPAWN, ...drops, refs: [] }, where);
   }
   return { mobs: found, blended };
