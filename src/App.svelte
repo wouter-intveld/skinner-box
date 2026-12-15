@@ -138,11 +138,13 @@
   );
   const ranks = $derived(new Map(detailSources.slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
   const text = $derived(filter && KIND_TEXT[filter.kind]);
+  // An item's sources depend only on its id, so sorting, pinning a zone or toggling mobs reuses them.
+  const itemId = $derived(view?.view === "item" ? view.id : undefined);
+  const found = $derived(world && itemId !== undefined ? itemSources(world, itemId) : []);
   // One rate per kind the view farms: an item view shows each kind of source that yields the item.
   const rateKinds: SourceKind[] = $derived.by(() => {
     if (!view || view.view === "ranked") return filter ? [filter.kind] : [];
     if (view.view === "mob" || !world) return ["mob"];
-    const found = itemSources(world, view.id);
     const mobs = includesMobs(found, view.mobs);
     return KINDS.filter((k) => (k !== "mob" || mobs) && found.some((s) => s.source.kind === k));
   });
@@ -471,6 +473,7 @@
   <main>
     <TargetView
       {world}
+      {found}
       {book}
       houses={loaded?.houses ?? []}
       {view}

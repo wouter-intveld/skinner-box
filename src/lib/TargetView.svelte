@@ -16,12 +16,13 @@
   import type { PriceBook } from "./prices";
   import { itemYields, sourceLoot, sourceValuer, type Rates } from "./scoring";
   import { forSession, formatCount } from "./session";
-  import { fishingNeeded, includesMobs, itemSources, mobZones, targetZones, type Target, type TargetSort } from "./target";
+  import { fishingNeeded, includesMobs, mobZones, targetZones, type ItemSource, type Target, type TargetSort } from "./target";
   import { UNKNOWN_ICON, sourceUrl } from "./urls";
   import { QUALITY_COLORS, sourceKey, type Mob, type World } from "./world";
 
   let {
     world,
+    found,
     book,
     houses,
     view,
@@ -38,6 +39,8 @@
     onzones,
   }: {
     world: World;
+    /** Every source of the target item, from `itemSources`; empty for a mob. */
+    found: ItemSource[];
     book: PriceBook;
     houses: string[];
     view: TargetFarmView;
@@ -94,7 +97,6 @@
   const mob = $derived(
     target.kind === "mob" ? world.sources.find((s): s is Mob => s.kind === "mob" && s.id === target.id) : undefined,
   );
-  const found = $derived(target.kind === "item" ? itemSources(world, target.id) : []);
   // Mobs are opt-in only for items that nodes, fishing areas or pools also yield; anything else only drops from mobs.
   const fromNodes = $derived(found.some((s) => s.source.kind !== "mob"));
   const zones = $derived(
