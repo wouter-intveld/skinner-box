@@ -6,9 +6,9 @@
   "type": "module",
   "scripts": {
     "data": "bun scripts/build-data.ts",
-    "predev": "test -f public/data/world.json || bun run data",
+    "predev": "bun scripts/build-data.ts --if-stale",
     "dev": "vite",
-    "prebuild": "test -f public/data/world.json || bun run data",
+    "prebuild": "bun scripts/build-data.ts --if-stale",
     "build": "vite build",
     "test": "bun test",
     "preview": "vite preview",

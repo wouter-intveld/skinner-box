@@ -27,7 +27,7 @@ bun install
 bun run dev
 ```
 
-The first `dev` or `build` generates `public/data/world.json` (about 3 MB). Run `bun run data` to regenerate it.
+`dev` and `build` generate `public/data/world.json` (about 3 MB) when it is missing or the generator changed. Run `bun run data` to regenerate it anyway.
 
 ## Links
 

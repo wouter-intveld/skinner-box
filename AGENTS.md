@@ -13,7 +13,7 @@ Static Svelte 5 + TypeScript app (Vite, Bun) that ranks WoW Forever farming zone
 - Use Bun for everything (`bun install`, `bun test`, `bun run <script>`); there is no npm or Node setup.
 - Keep logic in plain `src/lib/*.ts` modules with a `*.test.ts` beside them. Tests build a small synthetic world, not the real `world.json`.
 - Reactive `*.svelte.ts` modules get tests beside them too: `bunfig.toml` preloads `scripts/svelte-test-preload.ts`, which compiles their runes. Drive async behaviour with fetches the test answers explicitly, not with sleeps (see `market.test.ts`).
-- `world.json` is generated and gitignored. Change its shape in `scripts/build-data.ts` and the shared types in `src/lib/world.ts` together, then run `bun run data`. `predev` and `prebuild` only generate the file when it is missing, so they do not pick up script changes.
+- `world.json` is generated and gitignored. Change its shape in `scripts/build-data.ts` and the shared types in `src/lib/world.ts` together, then run `bun run data`. `predev` and `prebuild` regenerate the data when it is missing or when the generator, `src/lib/world.ts` or `data/sources/*.csv` changed (hash in `.cache/world-inputs.sha256`). Add a new generator input to `INPUTS` in `scripts/build-data.ts` and to the data layer of the `Dockerfile`.
 - `bun run data` reuses downloads in `$TMPDIR/skinner-box` forever. Delete that directory to fetch fresh sources.
 - Read tk.gg fields by name through the response's `f` array, as `toPriceBook` does, never by position. All prices and coin are in copper.
 - A tk.gg market key such as `eu-2-111` names one faction house; the `grp` field is the ruleset. Houses of one world are merged by `toPriceBook`.

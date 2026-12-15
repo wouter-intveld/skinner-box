@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { csv, rows } from "./sql";
 import { containerCoin, expectedLoot, indexLoot, openContainers, type ExpectedLoot, type LootRow, type LootTable } from "./loot";
@@ -27,6 +27,9 @@ const OVERLAY_AREAS = 4;
 const CACHE = `${process.env.TMPDIR ?? "/tmp"}/skinner-box`;
 const OUT = "public/data/world.json";
 const SPAWNS_DIR = "public/data/spawns";
+// With --if-stale the script stops early while this hash of its inputs still matches the generated data.
+const FINGERPRINT = ".cache/world-inputs.sha256";
+const INPUTS = ["scripts/build-data.ts", "scripts/sql.ts", "scripts/loot.ts", "src/lib/world.ts"];
 const LOCK_KEY_SKILL = 2;
 const SKILL_KIND: Record<number, "herb" | "ore"> = { 2: "herb", 3: "ore" };
 const GAMEOBJECT_TYPE_CHEST = 3;
@@ -40,6 +43,29 @@ const BATTLEGROUNDS = new Set([2597, 3277, 3358]);
 const PLAYER_GROUPS = 1 | 2 | 4;
 const PLAYER_GROUP = 1;
 const MONSTER_GROUP = 8;
+
+/** Hash of the generator and the committed sources. Downloads are left out: they are cached by name in `CACHE`. */
+async function inputsHash(): Promise<string> {
+  const hasher = new Bun.CryptoHasher("sha256");
+  const csvs = [...new Bun.Glob("data/sources/*.csv").scanSync()].sort();
+  for (const path of [...INPUTS, ...csvs]) {
+    hasher.update(path);
+    hasher.update(await Bun.file(path).arrayBuffer());
+  }
+  return hasher.digest("hex");
+}
+
+const inputs = await inputsHash();
+if (
+  process.argv.includes("--if-stale") &&
+  existsSync(OUT) &&
+  existsSync(SPAWNS_DIR) &&
+  existsSync(FINGERPRINT) &&
+  readFileSync(FINGERPRINT, "utf8") === inputs
+) {
+  console.log(`${OUT} is up to date`);
+  process.exit(0);
+}
 
 async function cached(name: string, url: string, gunzip = false): Promise<string> {
   const file = Bun.file(`${CACHE}/${name}`);
@@ -345,6 +371,7 @@ for (const zone of zones) {
   }
   await Bun.write(`${SPAWNS_DIR}/${zone.id}.json`, JSON.stringify(spawns));
 }
+await Bun.write(FINGERPRINT, inputs);
 
 const count = (kind: string) => sources.filter((s) => s.kind === kind).length;
 console.log(
