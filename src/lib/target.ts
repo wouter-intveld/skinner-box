@@ -1,4 +1,4 @@
-import { catchChance, type Rates } from "./scoring";
+import { catchChance, respawnsPerHour, type Rates } from "./scoring";
 import type { Source, World, Zone } from "./world";
 
 export interface TargetSource {
@@ -18,6 +18,8 @@ export interface TargetZone {
   /** Expected target items per hour, each source at the rate of its kind. */
   perHour: number;
   sources: TargetSource[];
+  /** The zone's mob spawns respawn too slowly for the kill rate, so mobs count at fewer kills per hour. */
+  respawnLimited: boolean;
 }
 
 export type TargetSort = "spawns" | "rate";
@@ -31,9 +33,10 @@ export function mobZones(world: World, mobId: number, rates: Rates): TargetZone[
   return mob.zones
     .flatMap(([id, spawns]) => {
       const zone = zoneById.get(id);
-      return zone
-        ? [{ zone, spawns, actionsPerHour: rates.mob, perHour: rates.mob, sources: [{ source: mob, spawns, catches: 1, perAction: 1 }] }]
-        : [];
+      if (!zone) return [];
+      const kills = Math.min(rates.mob, respawnsPerHour([{ source: mob, spawns }]));
+      const sources = [{ source: mob, spawns, catches: 1, perAction: 1 }];
+      return [{ zone, spawns, actionsPerHour: kills, perHour: kills, sources, respawnLimited: kills < rates.mob }];
     })
     .sort((a, b) => b.spawns - a.spawns);
 }
@@ -109,10 +112,13 @@ export function targetZones(
     const sources = byZone.get(zone.id);
     if (!sources) continue;
     const spawns = sources.reduce((sum, s) => sum + s.spawns, 0);
-    const actionsPerHour = sources.reduce((sum, s) => sum + s.spawns * rates[s.source.kind], 0) / spawns;
-    const perHour = sources.reduce((sum, s) => sum + s.spawns * s.perAction * rates[s.source.kind], 0) / spawns;
+    const mobs = sources.filter((s) => s.source.kind === "mob");
+    const kills = mobs.length ? Math.min(rates.mob, respawnsPerHour(mobs)) : rates.mob;
+    const rate = (s: TargetSource) => (s.source.kind === "mob" ? kills : rates[s.source.kind]);
+    const actionsPerHour = sources.reduce((sum, s) => sum + s.spawns * rate(s), 0) / spawns;
+    const perHour = sources.reduce((sum, s) => sum + s.spawns * s.perAction * rate(s), 0) / spawns;
     sources.sort((a, b) => b.spawns * b.perAction - a.spawns * a.perAction);
-    results.push({ zone, spawns, actionsPerHour, perHour, sources });
+    results.push({ zone, spawns, actionsPerHour, perHour, sources, respawnLimited: kills < rates.mob });
   }
   const key = (z: TargetZone) => (sort === "spawns" ? z.spawns : z.perHour);
   return results.sort((a, b) => key(b) - key(a) || b.perHour - a.perHour);

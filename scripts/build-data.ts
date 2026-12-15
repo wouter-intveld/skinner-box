@@ -62,6 +62,8 @@ const BATTLEGROUNDS = new Set([2597, 3277, 3358]);
 const PLAYER_GROUPS = 1 | 2 | 4;
 const PLAYER_GROUP = 1;
 const MONSTER_GROUP = 8;
+// The median classic-db respawn time, for mobs classic-db has no spawns for.
+const DEFAULT_RESPAWN = 300;
 
 /** Hash of the generator and the committed sources. Downloads are left out: they are cached by name in `CACHE`. */
 async function inputsHash(): Promise<string> {
@@ -260,6 +262,19 @@ function corrected(loot: Loot, corrections: Map<number, number>): Loot {
   return [...merged].filter(([, n]) => n !== 0);
 }
 
+// Seconds before a killed creature comes back, averaged over its classic-db spawns.
+const respawnTimes = new Map<number, [total: number, spawns: number]>();
+for (const r of rows(sql, "creature")) {
+  const seconds = (Number(r.spawntimesecsmin) + Number(r.spawntimesecsmax)) / 2;
+  if (!(seconds > 0)) continue;
+  const [total, spawns] = respawnTimes.get(Number(r.id)) ?? [0, 0];
+  respawnTimes.set(Number(r.id), [total + seconds, spawns + 1]);
+}
+const respawnOf = (id: number) => {
+  const known = respawnTimes.get(id);
+  return known ? Math.round(known[0] / known[1]) : DEFAULT_RESPAWN;
+};
+
 const classicMobs = new Set<number>();
 for (const t of rows(sql, "creature_template")) {
   const id = Number(t.Entry);
@@ -285,6 +300,7 @@ for (const t of rows(sql, "creature_template")) {
       level: [Number(t.MinLevel), Number(t.MaxLevel)],
       elite: Number(t.Rank) > 0,
       hostile: hostileTemplates.has(Number(t.Faction)),
+      respawn: respawnOf(id),
       ...drops,
     },
     where,
@@ -303,7 +319,7 @@ for (const [key, seen] of Object.entries(forever.seen)) {
   const gold = forever.gold[id];
   if (gold?.[3]) drops.coin += gold[0];
   const [name, , minLevel, maxLevel, rank] = npc;
-  addSource({ kind: "mob", id, name, level: [minLevel, maxLevel], elite: rank > 0, hostile: true, ...drops, refs: [] }, where);
+  addSource({ kind: "mob", id, name, level: [minLevel, maxLevel], elite: rank > 0, hostile: true, respawn: DEFAULT_RESPAWN, ...drops, refs: [] }, where);
 }
 
 const gatherSkill = new Map<number, { kind: "herb" | "ore"; skill: number }>();

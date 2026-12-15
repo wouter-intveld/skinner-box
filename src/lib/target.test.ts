@@ -11,6 +11,7 @@ const mob = (id: number, zones: Source["zones"], loot: Source["loot"], refs: Sou
   level: [10, 12],
   elite: false,
   hostile: true,
+  respawn: 1,
   coin: 0,
   zones,
   loot,
@@ -44,6 +45,20 @@ test("ranks zones by spawns that can yield the item, ignoring sources that canno
   expect(crowded.sources.map((s) => s.source.id)).toEqual([1]);
   expect(lucky.perHour).toBeCloseTo(0.5);
   expect(empty.sources.map((s) => s.source.kind)).toEqual(["herb"]);
+});
+
+test("a target's mobs count at the kills their spawns allow, and nodes at their own rate", () => {
+  const slow: World = { ...world, sources: world.sources.map((s) => (s.kind === "mob" ? { ...s, respawn: 3600 } : s)) };
+  const rates: Rates = { ...ONE_PER_HOUR, mob: 60 };
+  const lucky = targetZones(slow, itemSources(slow, ITEM), "spawns", true, rates, FISHING).find((z) => z.zone.name === "Lucky")!;
+  // Five spawns back once an hour each allow 5 kills, at 0.5 of the item per kill.
+  expect(lucky.respawnLimited).toBe(true);
+  expect(lucky.actionsPerHour).toBeCloseTo(5);
+  expect(lucky.perHour).toBeCloseTo(2.5);
+  const [crowdedForMob] = mobZones(slow, 3, rates);
+  expect(crowdedForMob.actionsPerHour).toBeCloseTo(10);
+  expect(crowdedForMob.respawnLimited).toBe(true);
+  expect(mobZones(world, 3, rates)[0].respawnLimited).toBe(false);
 });
 
 test("ranks a mob's zones by its spawns there", () => {

@@ -110,8 +110,9 @@
   const shares = $derived(
     (detail?.sources ?? []).map(({ source, spawns, catches }) => ({ source, spawns, catches, perAction: catches * value(source) })),
   );
+  const kills = $derived(mob ? (detail?.actionsPerHour ?? rates.mob) : rates.mob);
   const mobDrops = $derived(
-    mob ? itemYields(new Map(sourceLoot(mob, world)), world, book.prices, rates.mob).slice(0, SHOWN_DROPS) : [],
+    mob ? itemYields(new Map(sourceLoot(mob, world)), world, book.prices, kills).slice(0, SHOWN_DROPS) : [],
   );
   const ranks = $derived(new Map((detail?.sources ?? []).slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
 
@@ -186,6 +187,9 @@
             </span>
             <small>Drops are random: an average, not a guarantee.</small>
           {/if}
+          {#if detail.respawnLimited}
+            <small>Respawn-limited: the mobs here respawn too slowly for {rates.mob} kills per hour.</small>
+          {/if}
         </p>
         <h3>Zones · {zones.length}</h3>
         <ol class="zones">
@@ -234,7 +238,7 @@
         {/if}
         {#if mob}
           <h3 class="drops-head">
-            Drops at {rates.mob} kills/hour <span>Per kill <Money copper={value(mob)} /></span>
+            Drops at {formatCount(kills)} kills/hour <span>Per kill <Money copper={value(mob)} /></span>
           </h3>
           <LootTable
             items={mobDrops}

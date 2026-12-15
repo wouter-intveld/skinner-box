@@ -26,6 +26,8 @@ export interface Mob extends SourceBase {
   level: [min: number, max: number];
   elite: boolean;
   hostile: boolean;
+  /** Average seconds before a killed spawn of this mob comes back. */
+  respawn: number;
 }
 
 export interface GatherNode extends SourceBase {

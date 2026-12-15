@@ -48,6 +48,8 @@ export interface ZoneYield {
   unitsPerAction: Map<number, number>;
   /** Every eligible source. Open water yields only from the first area; the others are alternatives. */
   sources: { source: Source; spawns: number; catches: number }[];
+  /** Kills per hour the zone's mob spawns allow; absent for anything but mobs. */
+  respawnsPerHour?: number;
 }
 
 export interface ZoneResult {
@@ -64,6 +66,8 @@ export interface ZoneResult {
   /** Items that average less than one unit per hour. */
   infrequentPerHour: number;
   spawns: number;
+  /** Actions per hour the zone is priced at: the farm's rate, or fewer kills where the spawns respawn too slowly. */
+  actionsPerHour: number;
   yield: ZoneYield;
 }
 
@@ -138,6 +142,10 @@ export function sourceValuer(world: World, prices: Map<number, MarketPrice>): So
     lootValue(source) + source.refs.reduce((sum, [table, rolls]) => sum + rolls * tableValue(table), 0);
 }
 
+/** Kills per hour a zone's mob spawns allow: each spawn comes back after its mob's respawn time. */
+export const respawnsPerHour = (sources: { source: Source; spawns: number }[]) =>
+  sources.reduce((sum, { source, spawns }) => sum + (source.kind === "mob" ? (spawns * 3600) / source.respawn : 0), 0);
+
 /** Keep the chosen fishing area first on the map and list. Rank other sources by uncapped value per action. */
 export function sourceShares(sources: ZoneYield["sources"], value: SourceValuer): SourceShare[] {
   const shares = sources.map(({ source, spawns, catches }) => ({ source, spawns, catches, perAction: catches * value(source) }));
@@ -190,7 +198,10 @@ export function zoneYields(world: World, filter: Filter): ZoneYield[] {
     for (const [table, rolls] of tableRolls) {
       for (const [id, count] of world.lootTables[table].loot) units.set(id, (units.get(id) ?? 0) + rolls * count);
     }
-    yields.push({ zone, spawns, coinPerAction: coin, unitsPerAction: units, sources });
+    yields.push({
+      zone, spawns, coinPerAction: coin, unitsPerAction: units, sources,
+      ...(filter.kind === "mob" && { respawnsPerHour: respawnsPerHour(sources) }),
+    });
   }
   return yields;
 }
@@ -203,7 +214,8 @@ export function priceZones(
 ): ZoneResult[] {
   const best = new Map<number, ZoneResult>();
   for (const y of yields) {
-    const coinPerHour = y.coinPerAction * actionsPerHour;
+    const actions = Math.min(actionsPerHour, y.respawnsPerHour ?? Infinity);
+    const coinPerHour = y.coinPerAction * actions;
     let goldPerHour = coinPerHour;
     let vendorPerHour = 0;
     let auctionPerHour = 0;
@@ -211,7 +223,7 @@ export function priceZones(
     let infrequentPerHour = 0;
     for (const [id, perAction] of y.unitsPerAction) {
       const item = world.items[id];
-      const perHour = perAction * actionsPerHour;
+      const perHour = perAction * actions;
       const { sold, each, goldPerHour: itemGold } = itemGoldPerHour(item, perHour, prices.get(id));
       goldPerHour += itemGold;
       auctionPerHour += sold * each;
@@ -230,6 +242,7 @@ export function priceZones(
       frequentPerHour,
       infrequentPerHour,
       goldPerHour,
+      actionsPerHour: actions,
       yield: y,
     });
   }

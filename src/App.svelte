@@ -132,8 +132,8 @@
   });
   const mapSources = $derived([...detailSources, ...poolShares]);
   const detailItems = $derived(
-    detailYield && world && book
-      ? itemYields(detailYield.unitsPerAction, world, book.prices, rate).slice(0, SHOWN_ITEMS)
+    detail && world && book
+      ? itemYields(detail.yield.unitsPerAction, world, book.prices, detail.actionsPerHour).slice(0, SHOWN_ITEMS)
       : [],
   );
   const ranks = $derived(new Map(detailSources.slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
@@ -521,14 +521,17 @@
             <FarmActions {view} displayedZone={detail.zone.id} ongo={(next) => nav.go(next)} />
           </div>
           <div class="stats">
-            <div><span>Per {text?.action}</span><strong><Money copper={detail.goldPerHour / rate} /></strong></div>
+            <div><span>Per {text?.action}</span><strong><Money copper={detail.goldPerHour / detail.actionsPerHour} /></strong></div>
             {#if view.filter.kind === "fish" && detailYield}
               {@const best = detailYield.sources[0]}
               <div><span>Fish at · {formatPercent(best.catches)} of casts catch</span><strong>{best.source.name}</strong></div>
             {:else}
               <div><span>Spawns</span><strong>{detail.spawns}</strong></div>
             {/if}
-            <div><span>{capitalize(text?.actions ?? "")} in {minutes} min</span><strong>{formatCount(forSession(rate, minutes))}</strong></div>
+            <div>
+              <span>{capitalize(text?.actions ?? "")} in {minutes} min{detail.actionsPerHour < rate ? " · respawn-limited" : ""}</span>
+              <strong>{formatCount(forSession(detail.actionsPerHour, minutes))}</strong>
+            </div>
           </div>
         </div>
 

@@ -18,7 +18,7 @@ import {
   type Filter,
   sourceLoot,
 } from "./scoring";
-import type { World } from "./world";
+import type { Source, World } from "./world";
 
 test("sells on the AH up to what the market absorbs, vendors the rest", () => {
   const r = itemGoldPerHour(item(10), 5, { ask: 1000, sold24: 1000, vol24: 48 });
@@ -48,9 +48,9 @@ const world: World = {
   items: { 100: item(0), 200: item(1) },
   lootTables: { 7: { coin: 20, loot: [[100, 2]] } },
   sources: [
-    { kind: "mob", id: 1, name: "Rich mob", level: [10, 12], elite: false, hostile: true, coin: 0, zones: [[1, 10]], loot: [[100, 1]], refs: [] },
-    { kind: "mob", id: 2, name: "Poor mob", level: [10, 12], elite: false, hostile: true, coin: 5, zones: [[2, 10]], loot: [[200, 1]], refs: [] },
-    { kind: "mob", id: 3, name: "Elite", level: [10, 12], elite: true, hostile: true, coin: 0, zones: [[2, 10]], loot: [[100, 50]], refs: [] },
+    { kind: "mob", id: 1, name: "Rich mob", level: [10, 12], elite: false, hostile: true, respawn: 1, coin: 0, zones: [[1, 10]], loot: [[100, 1]], refs: [] },
+    { kind: "mob", id: 2, name: "Poor mob", level: [10, 12], elite: false, hostile: true, respawn: 1, coin: 5, zones: [[2, 10]], loot: [[200, 1]], refs: [] },
+    { kind: "mob", id: 3, name: "Elite", level: [10, 12], elite: true, hostile: true, respawn: 1, coin: 0, zones: [[2, 10]], loot: [[100, 50]], refs: [] },
     { kind: "herb", id: 4, name: "Herb", skill: 50, coin: 0, zones: [[2, 1]], loot: [[100, 1]], refs: [] },
   ],
 };
@@ -64,6 +64,24 @@ test("ranks zones by gold per hour from the sources a player can farm", () => {
   expect(ranked.map((z) => z.zone.name)).toEqual(["Rich", "Poor"]);
   expect(ranked[0].goldPerHour).toBeCloseTo(60 * 100 * (1 - AH_CUT));
   expect(ranked[1].goldPerHour).toBeCloseTo(60 * (5 + 1));
+});
+
+test("kills per hour stop at what the spawns allow, and only for mobs", () => {
+  // One spawn that respawns every 450 s allows 8 kills an hour, below the rate of 60.
+  const slowMob = (spawns: number): Source => ({
+    kind: "mob", id: 1, name: "Rich mob", level: [10, 12], elite: false, hostile: true, respawn: 450, coin: 0,
+    zones: [[1, spawns]], loot: [[100, 1]], refs: [],
+  });
+  const slow: World = { ...world, zones: [{ id: 1, name: "Rich" }], sources: [slowMob(1)] };
+  const [zone] = rankZones(slow, prices, settings);
+  expect(zone.actionsPerHour).toBeCloseTo(8);
+  expect(zone.goldPerHour).toBeCloseTo(8 * 100 * (1 - AH_CUT));
+  expect(itemYields(zone.yield.unitsPerAction, slow, prices, zone.actionsPerHour)[0].perHour).toBeCloseTo(8);
+
+  const crowded: World = { ...slow, sources: [slowMob(10)] };
+  expect(rankZones(crowded, prices, settings)[0].actionsPerHour).toBe(RATE);
+  const [herbs] = rankZones(world, prices, { ...settings, kind: "herb" });
+  expect(herbs.actionsPerHour).toBe(RATE);
 });
 
 test("shared loot tables count with their expected rolls in zones and per kill", () => {
@@ -108,8 +126,8 @@ describe("loot traversal invariants", () => {
     items: { 100: item(0), 200: item(0), 300: item(7, true), 400: item(3) },
     lootTables: { 7: { coin: 0, loot: [[100, 0.5], [200, 0.1]] }, 8: { coin: 0, loot: [[100, 0.25], [300, 1]] } },
     sources: [
-      { kind: "mob", id: 1, name: "A", level: [10, 12], elite: false, hostile: true, coin: 40, zones: [[1, 30], [2, 5]], loot: [[100, 0.2], [400, 1]], refs: [[7, 2], [8, 1]] },
-      { kind: "mob", id: 2, name: "B", level: [10, 12], elite: false, hostile: true, coin: 10, zones: [[1, 10]], loot: [[200, 0.3]], refs: [[7, 1]] },
+      { kind: "mob", id: 1, name: "A", level: [10, 12], elite: false, hostile: true, respawn: 1, coin: 40, zones: [[1, 30], [2, 5]], loot: [[100, 0.2], [400, 1]], refs: [[7, 2], [8, 1]] },
+      { kind: "mob", id: 2, name: "B", level: [10, 12], elite: false, hostile: true, respawn: 1, coin: 10, zones: [[1, 10]], loot: [[200, 0.3]], refs: [[7, 1]] },
     ],
   };
   const [a, b] = loot.sources;
@@ -268,7 +286,7 @@ describe("income accounting", () => {
       zones: [{ id: 1, name: "Z" }],
       items,
       lootTables: {},
-      sources: [{ kind: "mob", id: 1, name: "m", level: [1, 1], elite: false, hostile: true, coin, zones: [[1, 1]], loot, refs: [] }],
+      sources: [{ kind: "mob", id: 1, name: "m", level: [1, 1], elite: false, hostile: true, respawn: 1, coin, zones: [[1, 1]], loot, refs: [] }],
       ...extra,
     };
     const f: Filter = { kind: "mob", minLevel: 1, maxLevel: 1, skill: 0, elites: false };
@@ -291,7 +309,7 @@ describe("income accounting", () => {
       zones: [{ id: 1, name: "Z" }],
       items: { 1: item(60) },
       lootTables: {},
-      sources: [1, 2, 3, 4, 5, 6].map((id) => ({ kind: "mob" as const, id, name: "m", level: [1, 1] as [number, number], elite: false, hostile: true, coin: 0, zones: [[1, 1]] as [number, number][], loot: [[1, 1]] as [number, number][], refs: [] })),
+      sources: [1, 2, 3, 4, 5, 6].map((id) => ({ kind: "mob" as const, id, name: "m", level: [1, 1] as [number, number], elite: false, hostile: true, respawn: 1, coin: 0, zones: [[1, 1]] as [number, number][], loot: [[1, 1]] as [number, number][], refs: [] })),
     };
     const f: Filter = { kind: "mob", minLevel: 1, maxLevel: 1, skill: 0, elites: false };
     const [z] = priceZones(zoneYields(world, f), world, noPrices, 1);
@@ -305,7 +323,7 @@ describe("income accounting", () => {
       zones: [{ id: 1, name: "Z" }],
       items: { 1: item(80) },
       lootTables: { 7: { coin: 0, loot: [[1, 0.5]] } },
-      sources: [{ kind: "mob", id: 1, name: "m", level: [1, 1], elite: false, hostile: true, coin: 0, zones: [[1, 1]], loot: [[1, 0.5]], refs: [[7, 1]] }],
+      sources: [{ kind: "mob", id: 1, name: "m", level: [1, 1], elite: false, hostile: true, respawn: 1, coin: 0, zones: [[1, 1]], loot: [[1, 0.5]], refs: [[7, 1]] }],
     };
     const f: Filter = { kind: "mob", minLevel: 1, maxLevel: 1, skill: 0, elites: false };
     const [z] = priceZones(zoneYields(world, f), world, noPrices, 1);

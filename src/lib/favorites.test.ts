@@ -5,7 +5,7 @@ import type { World } from "./world";
 const world = {
   source: "test",
   zones: [{ id: 618, name: "Winterspring" }],
-  sources: [{ kind: "mob", id: 7443, name: "Rabid Shardtooth", zones: [[618, 4]], loot: [], refs: [], level: [55, 56], elite: false, hostile: true, coin: 0 }],
+  sources: [{ kind: "mob", id: 7443, name: "Rabid Shardtooth", zones: [[618, 4]], loot: [], refs: [], level: [55, 56], elite: false, hostile: true, respawn: 1, coin: 0 }],
   lootTables: {},
   items: { 2589: { name: "Linen Cloth" } },
 } as unknown as World;
