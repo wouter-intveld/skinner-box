@@ -1,4 +1,11 @@
-export type Row = Record<string, string | number>;
+export type Row<C extends string = string> = Record<C, string | number>;
+
+/** Where each wanted column sits in `available`; throws naming every wanted column a source no longer has. */
+function indexOf<C extends string>(what: string, available: string[], wanted: readonly C[]): [C, number][] {
+  const missing = wanted.filter((c) => !available.includes(c));
+  if (missing.length) throw new Error(`${what}: missing columns ${missing.join(", ")}`);
+  return wanted.map((c) => [c, available.indexOf(c)]);
+}
 
 export function columns(sql: string, table: string): string[] {
   const start = sql.indexOf("CREATE TABLE `" + table + "`");
@@ -7,10 +14,12 @@ export function columns(sql: string, table: string): string[] {
   return [...body.matchAll(/^\s+`(\w+)`/gm)].map((m) => m[1]);
 }
 
-export function rows(sql: string, table: string): Row[] {
+/** The rows of `table`, with only the `wanted` columns, which must all exist. */
+export function rows<C extends string>(sql: string, table: string, wanted: readonly C[]): Row<C>[] {
   const cols = columns(sql, table);
+  const picks = indexOf(`table ${table}`, cols, wanted);
   const marker = "INSERT INTO `" + table + "` VALUES ";
-  const out: Row[] = [];
+  const out: Row<C>[] = [];
   const truncated = (what: string, offset: number) =>
     new Error(`table ${table}: input ends inside ${what} at offset ${offset}`);
   let at = sql.indexOf(marker);
@@ -51,9 +60,7 @@ export function rows(sql: string, table: string): Row[] {
           `table ${table}: row ending at offset ${i} has ${values.length} values, expected ${cols.length}`,
         );
       i++;
-      const row: Row = {};
-      cols.forEach((c, k) => (row[c] = values[k]));
-      out.push(row);
+      out.push(Object.fromEntries(picks.map(([c, k]) => [c, values[k]])) as Row<C>);
       if (sql[i] === ",") i++;
     }
     at = sql.indexOf(marker, i);
@@ -61,7 +68,8 @@ export function rows(sql: string, table: string): Row[] {
   return out;
 }
 
-export function csv(text: string): Record<string, string>[] {
+/** The rows of a CSV table, with only the `wanted` columns, which must all exist. */
+export function csv<C extends string>(text: string, wanted: readonly C[], what = "csv"): Record<C, string>[] {
   const lines = text.trim().split("\n");
   const split = (line: string) => {
     const out: string[] = [];
@@ -77,6 +85,9 @@ export function csv(text: string): Record<string, string>[] {
     out.push(cur);
     return out;
   };
-  const head = split(lines[0]);
-  return lines.slice(1).map((l) => Object.fromEntries(split(l).map((v, i) => [head[i], v])));
+  const picks = indexOf(what, split(lines[0]), wanted);
+  return lines.slice(1).map((l) => {
+    const values = split(l);
+    return Object.fromEntries(picks.map(([c, k]) => [c, values[k]])) as Record<C, string>;
+  });
 }

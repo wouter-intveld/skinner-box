@@ -18,6 +18,7 @@ import {
   type CatchRates,
   type ForeverDb,
 } from "./forever";
+import { anglerFile, checkFloors, parseCatchFish, parseCatchRates, parseForeverDb, type BuildCounts } from "./upstream";
 import {
   sourceKey,
   type Item,
@@ -50,7 +51,15 @@ const OUT = "public/data/world.json";
 const SPAWNS_DIR = "public/data/spawns";
 // With --if-stale the script stops early while this hash of its inputs still matches the generated data.
 const FINGERPRINT = ".cache/world-inputs.sha256";
-const INPUTS = ["scripts/build-data.ts", "scripts/sql.ts", "scripts/loot.ts", "scripts/forever.ts", "src/lib/world.ts"];
+const INPUTS = [
+  "scripts/build-data.ts",
+  "scripts/sql.ts",
+  "scripts/loot.ts",
+  "scripts/forever.ts",
+  "scripts/upstream.ts",
+  "src/lib/shape.ts",
+  "src/lib/world.ts",
+];
 const LOCK_KEY_SKILL = 2;
 const SKILL_KIND: Record<number, "herb" | "ore"> = { 2: "herb", 3: "ore" };
 const GAMEOBJECT_TYPE_CHEST = 3;
@@ -81,11 +90,11 @@ async function inputsHash(): Promise<string> {
 async function anglerData(): Promise<{ rates: CatchRates; fish: CatchFish[] }> {
   const manifest = JSON.parse(await cached("azerothangler-manifest.json", `${ANGLER}data/forever/manifest.json`));
   const load = async (dataset: string) => {
-    const file: string = manifest.datasets[dataset].partitions[""].file;
+    const file = anglerFile(manifest, dataset);
     return JSON.parse(await cached(`azerothangler-${file.split("/").slice(-2).join("-")}`, ANGLER + file));
   };
   const [rates, fish] = await Promise.all([load("game.catchRates"), load("game.fish")]);
-  return { rates, fish };
+  return { rates: parseCatchRates(rates), fish: parseCatchFish(fish) };
 }
 
 async function cached(name: string, url: string, gunzip = false): Promise<string> {
@@ -129,8 +138,18 @@ function spawnsByZone(lua: string) {
   return { spawns, friendly };
 }
 
+const LOOT_COLUMNS = ["entry", "item", "ChanceOrQuestChance", "groupid", "mincountOrRef", "maxcount", "condition_id"] as const;
+const ITEM_COLUMNS = [
+  ...["entry", "Flags", "lockid", "minMoneyLoot", "maxMoneyLoot", "name", "Quality", "SellPrice", "bonding", "maxcount"],
+  ...["class", "subclass", "InventoryType", "ItemLevel", "RequiredLevel", "armor", "block", "dmg_min1", "dmg_max1"],
+  ...["dmg_type1", "delay", "MaxDurability", "ContainerSlots", "RandomProperty", "description", ...RESISTANCES],
+  ...Array.from({ length: 10 }, (_, i) => [`stat_type${i + 1}`, `stat_value${i + 1}`]).flat(),
+];
+const LOCK_COLUMNS = ["ID", ...["_Index_", "Type_", "Skill_"].flatMap((c) => Array.from({ length: 8 }, (_, i) => `${c}${i}`))];
+const OVERLAY_COLUMNS = ["HitRectLeft", "HitRectTop", "HitRectRight", "HitRectBottom", ...Array.from({ length: OVERLAY_AREAS }, (_, i) => `AreaID_${i}`)];
+
 function lootRows(sql: string, table: string): LootRow[] {
-  return rows(sql, table).map((r) => ({
+  return rows(sql, table, LOOT_COLUMNS).map((r) => ({
     entry: Number(r.entry),
     item: Number(r.item),
     chance: Number(r.ChanceOrQuestChance),
@@ -168,6 +187,7 @@ export interface BuildResult {
   spawns: Map<number, ZoneSpawns>;
   /** The summary line the build prints. */
   summary: string;
+  counts: BuildCounts;
 }
 
 async function download(): Promise<BuildInput> {
@@ -182,7 +202,7 @@ async function download(): Promise<BuildInput> {
     cached("forever.json", FOREVER_DB_URL, true),
     anglerData(),
   ]);
-  const forever: ForeverDb = JSON.parse(foreverJson);
+  const forever = parseForeverDb(JSON.parse(foreverJson));
   const source = (name: string) => readFileSync(`data/sources/${name}.csv`, "utf8");
   return {
     sql, zonesLua, unitsLua, objectsLua, areaCsv, overlayCsv, forever, angler,
@@ -207,8 +227,8 @@ export function build(input: BuildInput): BuildResult {
   );
   // Not worth farming: guards and townsfolk friendly to players, and members of
   // reputation factions (Argent Dawn, Steamwheedle) that do not attack players.
-  const factions = new Map(csv(input.faction).map((f) => [f.ID, Number(f.ReputationIndex)]));
-  const factionTemplates = csv(input.factionTemplate);
+  const factions = new Map(csv(input.faction, ["ID", "ReputationIndex"], "Faction").map((f) => [f.ID, Number(f.ReputationIndex)]));
+  const factionTemplates = csv(input.factionTemplate, ["ID", "Faction", "FactionGroup", "FriendGroup", "EnemyGroup"], "FactionTemplate");
   const hostileTemplates = new Set(
     factionTemplates
       .filter((t) => Number(t.EnemyGroup) & PLAYER_GROUP || Number(t.FactionGroup) & MONSTER_GROUP)
@@ -226,7 +246,7 @@ export function build(input: BuildInput): BuildResult {
 
   const referenceRows = lootRows(sql, "reference_loot_template");
   const refs = indexLoot(referenceRows);
-  const itemTemplates = rows(sql, "item_template");
+  const itemTemplates = rows(sql, "item_template", ITEM_COLUMNS);
   const itemLoot = indexLoot(lootRows(sql, "item_loot_template"));
   const containers = new Map<number, ExpectedLoot>();
   for (const t of itemTemplates) {
@@ -287,7 +307,7 @@ export function build(input: BuildInput): BuildResult {
 
   // Seconds before a killed creature comes back, averaged over its classic-db spawns.
   const respawnTimes = new Map<number, [total: number, spawns: number]>();
-  for (const r of rows(sql, "creature")) {
+  for (const r of rows(sql, "creature", ["id", "spawntimesecsmin", "spawntimesecsmax"])) {
     const seconds = (Number(r.spawntimesecsmin) + Number(r.spawntimesecsmax)) / 2;
     if (!(seconds > 0)) continue;
     const [total, spawns] = respawnTimes.get(Number(r.id)) ?? [0, 0];
@@ -298,8 +318,11 @@ export function build(input: BuildInput): BuildResult {
     return known ? Math.round(known[0] / known[1]) : DEFAULT_RESPAWN;
   };
 
+  let blendedMobs = 0;
+  let blendedFishing = 0;
   const classicMobs = new Set<number>();
-  for (const t of rows(sql, "creature_template")) {
+  const creatureColumns = ["Entry", "Faction", "LootId", "MinLootGold", "MaxLootGold", "Name", "MinLevel", "MaxLevel", "Rank"] as const;
+  for (const t of rows(sql, "creature_template", creatureColumns)) {
     const id = Number(t.Entry);
     classicMobs.add(id);
     // pfQuest has no spawns for some mobs Forever players met; forever-db's map spots fill in.
@@ -308,6 +331,7 @@ export function build(input: BuildInput): BuildResult {
     const drops = roll(creatureLoot, Number(t.LootId));
     const seen = forever.seen[`c${id}`];
     if (seen) {
+      blendedMobs++;
       // Containers already count as their contents, so a Forever rate for the container itself would count it twice.
       drops.loot = corrected(drops.loot, lootCorrections(itemCounts(drops), stacks, seen, (item) => !containers.has(item)));
     }
@@ -341,12 +365,14 @@ export function build(input: BuildInput): BuildResult {
     const drops = toLoot(foreverLoot(stacks, seen));
     const gold = forever.gold[id];
     if (gold?.[3]) drops.coin += gold[0];
+    // A mob without a name or known levels cannot be shown or filtered by level, so it stays out.
     const [name, , minLevel, maxLevel, rank] = npc;
-    addSource({ kind: "mob", id, name, level: [minLevel, maxLevel], elite: rank > 0, hostile: true, respawn: DEFAULT_RESPAWN, ...drops, refs: [] }, where);
+    if (name === null || minLevel === null || maxLevel === null) continue;
+    addSource({ kind: "mob", id, name, level: [minLevel, maxLevel], elite: (rank ?? 0) > 0, hostile: true, respawn: DEFAULT_RESPAWN, ...drops, refs: [] }, where);
   }
 
   const gatherSkill = new Map<number, { kind: "herb" | "ore"; skill: number }>();
-  for (const lock of csv(input.lock)) {
+  for (const lock of csv(input.lock, LOCK_COLUMNS, "Lock")) {
     for (let i = 0; i < 8; i++) {
       const kind = SKILL_KIND[Number(lock[`_Index_${i}`])];
       if (Number(lock[`Type_${i}`]) === LOCK_KEY_SKILL && kind) {
@@ -356,7 +382,7 @@ export function build(input: BuildInput): BuildResult {
   }
   const objectLoot = indexLoot(lootRows(sql, "gameobject_loot_template"));
   const objectSpawns = spawnsByZone(objectsLua).spawns;
-  for (const t of rows(sql, "gameobject_template")) {
+  for (const t of rows(sql, "gameobject_template", ["entry", "type", "name", "data0", "data1", "data2", "data3"])) {
     const where = objectSpawns.get(Number(t.entry));
     if (!where?.size) continue;
     if (Number(t.type) === GAMEOBJECT_TYPE_FISHINGHOLE) {
@@ -397,9 +423,8 @@ export function build(input: BuildInput): BuildResult {
   // Open water: fishing loot is keyed by area, a zone or one of its subzones. A subzone without its own
   // skill uses its zone's. Only zones that also have spawns count, which leaves out instances and open sea.
   const zoneIds = new Set(sources.flatMap((s) => s.zones.map(([zone]) => zone)));
-  const parentArea = new Map(
-    csv(areaCsv).map((a) => [Number(a.ID), Number(a.ParentAreaID)]),
-  );
+  const areaRows = csv(areaCsv, ["ID", "ParentAreaID", "AreaName_lang"], "AreaTable");
+  const parentArea = new Map(areaRows.map((a) => [Number(a.ID), Number(a.ParentAreaID)]));
   const zoneOf = (area: number) => {
     let id = area;
     for (let i = 0; i < MAX_AREA_DEPTH && parentArea.get(id); i++) id = parentArea.get(id)!;
@@ -407,7 +432,7 @@ export function build(input: BuildInput): BuildResult {
   };
   // The hover rectangle of a subzone's map overlay outlines where it lies; an overlay can serve several areas.
   const areaRects = new Map<number, Rect>();
-  for (const o of csv(overlayCsv)) {
+  for (const o of csv(overlayCsv, OVERLAY_COLUMNS, "WorldMapOverlay")) {
     const x = (v: string) => round((Number(v) / MAP_WIDTH) * 100);
     const y = (v: string) => round((Number(v) / MAP_HEIGHT) * 100);
     const rect: Rect = [x(o.HitRectLeft), y(o.HitRectTop), x(o.HitRectRight), y(o.HitRectBottom)];
@@ -423,7 +448,7 @@ export function build(input: BuildInput): BuildResult {
       );
     }
   }
-  const fishingSkill = new Map(rows(sql, "skill_fishing_base_level").map((r) => [Number(r.entry), Number(r.skill)]));
+  const fishingSkill = new Map(rows(sql, "skill_fishing_base_level", ["entry", "skill"]).map((r) => [Number(r.entry), Number(r.skill)]));
   const fishingLoot = indexLoot(fishingRows);
   for (const area of fishingLoot.keys()) {
     const zone = zoneOf(area);
@@ -464,10 +489,11 @@ export function build(input: BuildInput): BuildResult {
     const schoolShare = [...schools].reduce((sum, item) => sum + (classic.get(item) ?? 0), 0);
     const seen = zoneCatches(angler.rates, zone, schools, schoolShare);
     if (!seen) continue;
+    blendedFishing++;
     area.loot = corrected(area.loot, lootCorrections(classic, fishingStacks, seen, blendedFish));
   }
 
-  const areaNames = new Map(csv(areaCsv).map((a) => [Number(a.ID), String(a.AreaName_lang)]));
+  const areaNames = new Map(areaRows.map((a) => [Number(a.ID), a.AreaName_lang]));
   const nameOf = (zone: number) => (foreverZones.has(zone) ? areaNames.get(zone) : zoneNames.get(zone));
   // New Forever zones have no classic-db fishing, so their open water uses the recorded catches alone, for the same fish.
   // Where AzerothAngler names no skill for the zone, it needs the most any of its caught fish needs anywhere.
@@ -535,22 +561,22 @@ export function build(input: BuildInput): BuildResult {
   for (const id of used) {
     if (items[id]) continue;
     const row = forever.item[id];
-    if (!row) throw new Error(`item ${id} drops, but neither classic-db nor forever-db describes it`);
-    const [name, quality, requiredLevel, level, cls, sub, slot] = row;
+    if (!row?.[0]) throw new Error(`item ${id} drops, but neither classic-db nor forever-db describes it`);
+    const [, quality, requiredLevel, level, cls, sub, slot] = row;
     const info = forever.iinfo[id];
     const bonding = info?.[0] ?? 0;
     items[id] = {
-      name,
-      quality,
+      name: row[0],
+      quality: quality ?? 1,
       vendor: forever.iprice[id]?.[1] ?? 0,
       soulbound: bonding === BIND_ON_PICKUP || bonding === QUEST_ITEM,
       bonding,
       unique: info?.[2] === 1,
-      cls,
-      sub,
-      slot,
-      level,
-      requiredLevel,
+      cls: cls ?? 0,
+      sub: sub ?? 0,
+      slot: slot ?? 0,
+      level: level ?? 0,
+      requiredLevel: requiredLevel ?? 0,
       armor: 0,
       block: 0,
       speed: info?.[4] ?? 0,
@@ -590,7 +616,18 @@ export function build(input: BuildInput): BuildResult {
   const count = (kind: string) => sources.filter((s) => s.kind === kind).length;
   const summary =
     `${OUT}: ${zones.length} zones, ${count("mob")} mobs, ${count("herb")} herbs, ${count("ore")} ore nodes, ${count("fish")} fishing areas, ${count("pool")} fishing pools, ${containers.size} containers opened, ${Object.keys(lootTables).length} shared loot tables, ${used.size} items`;
-  return { world, spawns: spawnFiles, summary };
+  const counts: BuildCounts = {
+    zones: zones.length,
+    mobs: count("mob"),
+    fishingAreas: count("fish"),
+    sharedTables: Object.keys(lootTables).length,
+    items: used.size,
+    blendedMobs,
+    blendedFishing,
+    pfQuestCreatures: [...units.spawns.values()].filter((zones) => zones.size > 0).length,
+    nodes: count("herb") + count("ore"),
+  };
+  return { world, spawns: spawnFiles, summary, counts };
 }
 
 async function main() {
@@ -606,7 +643,8 @@ async function main() {
     return;
   }
 
-  const { world, spawns, summary } = build(await download());
+  const { world, spawns, summary, counts } = build(await download());
+  checkFloors(counts);
   await Bun.write(OUT, JSON.stringify(world));
   await rm(SPAWNS_DIR, { recursive: true, force: true });
   for (const [zone, points] of spawns) await Bun.write(`${SPAWNS_DIR}/${zone}.json`, JSON.stringify(points));

@@ -1,4 +1,5 @@
-import { API, fetchJson, fieldNames, finite, list, record, row } from "./prices";
+import { API, fetchJson } from "./prices";
+import { fieldNames, finite, list, record, row } from "./shape";
 
 export type HistoryRange = "7d" | "30d" | "all";
 

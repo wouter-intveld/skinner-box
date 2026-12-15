@@ -18,7 +18,8 @@ export interface ForeverDb {
   seen: Record<string, Seen>;
   /** Per mob: average copper per kill, smallest pile, largest pile, kills. */
   gold: Record<string, [average: number, min: number | null, max: number | null, kills: number]>;
-  npc: Record<string, [name: string, title: string | null, minLevel: number, maxLevel: number, rank: number]>;
+  /** Levels and rank are null for about a quarter of the NPCs, and a few have no name. */
+  npc: Record<string, [name: string | null, title: string | null, minLevel: number | null, maxLevel: number | null, rank: number | null]>;
   /** NPCs friendly to a faction: "A", "H" or "AH". */
   nfac: Record<string, string>;
   /** Map spots per `c<id>` and UiMap id, as x, y pairs from 0 to 1000. */
@@ -27,7 +28,11 @@ export interface ForeverDb {
   zbord: Record<string, { ui?: number; m?: number[][] }>;
   /** UiMaps: name, parent map, map type (3 is a zone). */
   umap: Record<string, [name: string, parent: number, type: number]>;
-  item: Record<string, [name: string, quality: number, requiredLevel: number, itemLevel: number, cls: number, sub: number, slot: number]>;
+  /** About a sixth of the items have no name, quality or levels. */
+  item: Record<
+    string,
+    [name: string | null, quality: number | null, requiredLevel: number | null, itemLevel: number | null, cls: number | null, sub: number | null, slot: number | null]
+  >;
   iprice: Record<string, [buy: number, sell: number]>;
   iinfo: Record<string, [bonding: number, stack: number, maxCount: number, bagSlots: number, speed: number]>;
 }
