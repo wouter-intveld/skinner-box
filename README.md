@@ -42,7 +42,7 @@ The address bar always describes the farm on screen, so a link, a refresh, a new
 | `?item=2589&sort=spawns&mobs=0` | Where to farm an item, by most spawns (`sort=rate` for most per hour), with mobs left out (`mobs=1` to include them) |
 | `?mob=7443` | Where to farm one mob |
 
-**Rank by** above the zones orders a ranking by expected income (the default, never written in a link) or by frequent items + coin (`rank=frequent`, see [Income breakdown](#income-breakdown)). The ranking stays when you change filters, pin a zone, switch between mobs, herbs and ore, follow the top result, or open a target and go back to the zones. It is part of the link and of a favorite, but not of your saved preferences. `rank=expected` is accepted and dropped from the link, since expected is the default. A link with any other `rank` value shows the expected ranking with a notice. Item and mob links ignore `rank`.
+**Rank by** above the zones orders a ranking by expected income (the default, never written in a link) or by frequent items + coin (`rank=frequent`, see [Income breakdown](#income-breakdown)). The ranking stays when you change filters, pin a zone, switch to another kind of farm, follow the top result, or open a target and go back to the zones. It is part of the link and of a favorite, but not of your saved preferences. `rank=expected` is accepted and dropped from the link, since expected is the default. A link with any other `rank` value shows the expected ranking with a notice. Item and mob links ignore `rank`.
 
 Add `&zone=618` to any link to pin that zone. Without `zone`, the view follows the best result as prices change; **Follow top result** removes a pin. When a link names an item or mob Skinner Box does not know, it shows the default rankings with a notice. When only the zone is unknown or has nothing to farm for that view, the farm stays on screen without the pin, and a notice says the best zone is shown instead.
 
@@ -66,7 +66,7 @@ A link only works for people who can reach your instance. Over plain HTTP on an 
 
 The **Compare** box beside each ranked zone adds that zone to a side-by-side table of up to three zones, in the order you tick them. The table shows expected and frequent income for the session and per hour, the coin, vendor, net auction and infrequent parts per hour, and the spawns, with the same labels and rounding as the selected zone's breakdown. **Clear comparison** removes every zone, and each column's **Remove** button removes one zone.
 
-The compared zones stay while you change the auction house, the kills, nodes, casts or pools per hour, the ranking or the session length. Their amounts always come from the prices on screen, also while other prices load or after they fail. A filter edit, a favorite or Back and Forward within the same activity keep the zones the new results still offer and remove the others, with a notice. A zone is never removed while prices load or tk.gg lists no houses: a picked zone that leaves the results then stays picked, and the count says so, until the prices settle and show whether it is still offered. Switching between mobs, herbs and ore, or opening an item or mob, ends the comparison, and coming back does not restore it.
+The compared zones stay while you change the auction house, the kills, nodes, casts or pools per hour, the ranking or the session length. Their amounts always come from the prices on screen, also while other prices load or after they fail. A filter edit, a favorite or Back and Forward within the same activity keep the zones the new results still offer and remove the others, with a notice. A zone is never removed while prices load or tk.gg lists no houses: a picked zone that leaves the results then stays picked, and the count says so, until the prices settle and show whether it is still offered. Switching to another kind of farm, or opening an item or mob, ends the comparison, and coming back does not restore it.
 
 The comparison exists only in the open tab. It is not part of a link, a favorite, the browser history or your saved preferences, so a refresh or a new tab starts without one. Ticking and removing zones loads no prices or price history.
 
@@ -75,7 +75,7 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 | Data | Source | When |
 | --- | --- | --- |
 | Prices, 24h volume, item icons | [auctionhouse.tk.gg](https://auctionhouse.tk.gg/data/) `/api/m/{market}` | Live in the browser, cached 15 minutes |
-| Loot tables, coin, levels, vendor prices, fishing loot and skill per area, container contents | [cmangos classic-db](https://github.com/cmangos/classic-db) `Full_DB` dump | Build time |
+| Loot tables, coin, levels, vendor prices, fishing loot and skill per area, container contents, respawn times, how many herbs and veins can be up at once | [cmangos classic-db](https://github.com/cmangos/classic-db) `Full_DB` dump | Build time |
 | Drops and coin counted by WoW Forever players per mob, mobs and items new in Forever, map spots of mobs pfQuest has no spawns for | [forever-db](https://github.com/foreverfraddons/forever-db) `forever.json` from its latest release | Build time |
 | Open-water catches counted in WoW Forever per zone | [AzerothAngler](https://azerothangler.com/catch-rates) `data/forever/manifest.json` and the catch rates it names; the counts are Wowhead's WoW Forever fishing data, used with permission | Build time |
 | Which zone each fishing subzone belongs to, and where it lies on the map | `AreaTable` and `WorldMapOverlay` from [wago.tools](https://wago.tools/db2/AreaTable), WoW Forever client build 1.60.1.71427 | Build time |
@@ -91,7 +91,7 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 
 - A zone's value per kill, node or pool is the average over the mobs, nodes or pools in that zone that pass the filters. Mobs weigh by how often they respawn: positions × respawns per hour. Herbs and ore weigh by how many appear per hour. Pools weigh by their number of spots, because several pool types share the same spots.
 - Respawn times of mobs come from classic-db, averaged as respawns per hour over a mob's spawns. A mob without a time counts as 300 seconds, the classic-db median.
-- Only a few of a herb's or vein's spots are up at once. classic-db groups the spots and limits how many of each group are up, for example one Black Lotus per zone, and gives rare veins such as Truesilver a small chance to replace a common one. Nodes per hour in a zone = spots up × respawns per hour, summed over the groups that name the zone. Part of the groups have the same 300 seconds for every herb and vein, a placeholder, so those use the time the other groups give the same node, for example 15 to 30 minutes for a Rich Thorium Vein, or else 5 to 10 minutes, the most common time. A node type without a group in a zone (about 4% of the spots) counts as an average herb or ore spot. The limits are Classic's: whether Forever changed them is not known.
+- Only a few of a herb's or vein's spots are up at once. classic-db groups the spots and limits how many of each group are up, for example one Black Lotus per zone, and gives rare veins such as Truesilver a small chance to replace a common one. Nodes per hour in a zone = spots up × respawns per hour, summed over the groups that name the zone. Part of the groups have the same 300 seconds for every herb and vein, a placeholder, so those use the time the other groups give the same node, for example 15 to 30 minutes for a Rich Thorium Vein, or else 5 to 10 minutes, the most common time. A node type without a group in a zone (about 4% of the spots) counts as an average herb or ore spot. The app shows the result next to the spots, for example "72 spots, about 2.5/h". The limits are Classic's: whether Forever changed them is not known.
 - Kills and gathers per hour in a zone stop at what its spawns allow. One spawn that respawns every 450 seconds allows 8 kills an hour, so a zone where only a stray spawn passes the filters cannot rank on a full kill rate. The zone then shows as respawn-limited, and per-kill values, loot per hour and session amounts use the lower rate. Fishing and pools keep their own rate.
 - Mobs without a regular spawn are left out of zone rankings: those classic-db spawns only during a holiday, invasion or war event, and those it spawns nowhere, unless Forever players killed at least 20. classic-db misses some ordinary mobs, so a few of those are left out too. The search still finds all of them, and they count for an item only when nothing else yields it. Mobs only Forever has stay in.
 - Other players are not counted, so contested nodes yield less than shown.
@@ -137,7 +137,7 @@ A session length projects these hourly totals (see below) and never reclassifies
 
 **Session** next to the farming rate sets how long you plan to farm: 15, 30 or 60 minutes, or a custom whole number from 1 to 1440. The length is saved with your other preferences and is never part of a link or a favorite.
 
-The estimates are display only. the **Kills in N min**, **Nodes in N min**, **Casts in N min** or **Pools in N min** figure next to the selected zone's name, the **In N min** column of the income breakdown, the earnings in each ranked zone, the second line in each loot table, and the expected quantity or planned kills in a target farm all scale the unrounded hourly values by minutes / 60. Rankings, hourly figures and the scoring rules above do not change with the session length, and changing it loads no prices or price history.
+The estimates are display only. The **Kills in N min**, **Nodes in N min**, **Casts in N min** or **Pools in N min** figure next to the selected zone's name, the **In N min** column of the income breakdown, the earnings in each ranked zone, the second line in each loot table, and the expected quantity or planned kills in a target farm all scale the unrounded hourly values by minutes / 60. Rankings, hourly figures and the scoring rules above do not change with the session length, and changing it loads no prices or price history.
 
 The ranked zones show the earnings of the chosen ranking: expected income, or frequent items + coin. The income breakdown of the selected zone shows both, per hour and for the session. Each amount there is rounded on its own, so its parts may not add up exactly, and amounts of 100 gold or more show no copper. The kills, nodes, casts or pools per hour change which items count as frequent, because an item's hourly quantity grows with the pace; the session length never does. Switching the ranking reorders the zones already priced and loads no prices or price history.
 
@@ -146,8 +146,11 @@ The AH sales cap scales the same way: a 30-minute session counts on selling half
 ## Test
 
 ```sh
+bun run check
 bun test
 ```
+
+`check` runs the type checks. The tests are in `tests/`, in folders that match the code they cover.
 
 ## License and disclaimer
 
