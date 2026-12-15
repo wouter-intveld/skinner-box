@@ -1,3 +1,4 @@
+import { formatCount } from "./session";
 import type { Source, SourceKind } from "./world";
 
 /** How each kind of farm reads: its tab, its sources, one action, the rate unit and the skill it needs. */
@@ -32,5 +33,8 @@ export function describeSource(source: Source): string {
   return `lvl ${min}${max !== min ? `–${max}` : ""}${source.elite ? " elite" : ""}`;
 }
 
-/** Open water has no spawn points: an area is fished from anywhere along it. */
-export const describeSpawns = (source: Source, spawns: number) => (source.kind === "fish" ? "open water" : `${spawns} spawns`);
+/** Open water has no spawn points: an area is fished from anywhere along it. Few of a node's spots are up at once, so nodes add how many appear. */
+export function describeSpawns(source: Source, spawns: number, perHour?: number): string {
+  if (source.kind === "fish") return "open water";
+  return perHour === undefined ? `${spawns} spawns` : `${spawns} spots, about ${formatCount(perHour)}/h`;
+}

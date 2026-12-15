@@ -26,7 +26,7 @@ const sources: Sources = {
     respawn: new Map([[100, 120]]),
     regular: new Set([100]),
     objects: [],
-    objectRespawn: new Map(),
+    appearances: [],
     fishingSkill: new Map(),
   },
   pfQuest: {
@@ -105,4 +105,24 @@ test("a creature without a regular spawn is unranked, unless Forever players kil
   expect(unranked(unplaced, 80)).toBe(false);
   // Its only spawn belongs to an event, so kills during the event do not make it regular.
   expect(unranked({}, 80)).toBe(true);
+});
+
+test("nodes carry how many appear per hour in the zone their pool names, and an average spot elsewhere", () => {
+  const object = (id: number, name: string) => ({ id, name, type: 3, data: [5, id, 0, 0] as [number, number, number, number] });
+  const spots = (zone: number, n: number): [number, [number, number][]] => [zone, Array.from({ length: n }, () => [1, 1])];
+  const { world, counts } = build({
+    ...sources,
+    classic: {
+      ...sources.classic,
+      loot: { ...sources.classic.loot, gameobject: [1, 2, 3].map((id) => row({ entry: id, item: PELT })) },
+      objects: [object(1, "Silverleaf"), object(2, "Silverleaf"), object(3, "Earthroot")],
+      appearances: [{ place: "Silverleaf - Elwynn Forest - subzone 1", object: 1, perHour: 6 }, { place: "The Deadmines", object: 1, perHour: 99 }],
+    },
+    pfQuest: { ...sources.pfQuest, objects: new Map([[1, new Map([spots(12, 8)])], [2, new Map([spots(12, 4)])], [3, new Map([spots(12, 2)])]]) },
+    wago: { ...sources.wago, gathering: new Map([[5, { kind: "herb", skill: 1 }]]) },
+  });
+  const zonesOf = (id: number) => world.sources.find((s) => s.kind === "herb" && s.id === id)!.zones;
+  // Both Silverleaf objects share six an hour over twelve spots; Earthroot has no pool, so its spots count as average.
+  expect([1, 2, 3].map(zonesOf)).toEqual([[[12, 8, 4]], [[12, 4, 2]], [[12, 2, 1]]]);
+  expect(counts).toMatchObject({ nodes: 3, limitedNodes: 1 });
 });

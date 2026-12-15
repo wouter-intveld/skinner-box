@@ -15,6 +15,8 @@ export interface BuildCounts {
   pfQuestCreatures: number;
   /** Herb and ore nodes, placed by pfQuest's objects only. */
   nodes: number;
+  /** Pairs of a zone and a herb or ore type whose node limit classic-db names. */
+  limitedNodes: number;
 }
 
 /** About 80% of the counts of the build of 2026-12-15: a legitimate upstream shrink stays above, a lost source does not. */
@@ -28,6 +30,7 @@ export const FLOORS: BuildCounts = {
   blendedFishing: 18,
   pfQuestCreatures: 5370,
   nodes: 60,
+  limitedNodes: 320,
 };
 
 export function checkFloors(counts: BuildCounts, floors: BuildCounts = FLOORS) {

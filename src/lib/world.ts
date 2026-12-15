@@ -18,7 +18,8 @@ export interface LootYield {
 interface SourceBase extends LootYield {
   id: number;
   name: string;
-  zones: [zoneId: number, spawns: number][];
+  /** Spawns per zone. Herb and ore nodes also carry how many appear there per hour, since only a few of their spots are up at once. */
+  zones: [zoneId: number, spawns: number, perHour?: number][];
   /** Shared loot tables this source rolls, with the expected number of rolls. */
   refs: [tableId: number, rolls: number][];
 }
@@ -37,10 +38,6 @@ export interface Mob extends SourceBase {
 export interface GatherNode extends SourceBase {
   kind: "herb" | "ore";
   skill: number;
-  /** Seconds before a gathered node comes back, averaged as for mobs. */
-  respawn: number;
-  /** Only one node is up in a zone at a time, however many positions it can take. */
-  onePerZone?: true;
 }
 
 /** Open water in one area (a zone or a subzone). Loot is per catch; `zones` holds the parent zone with one spawn. */

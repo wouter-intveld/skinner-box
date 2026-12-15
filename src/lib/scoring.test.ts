@@ -51,7 +51,7 @@ const world: World = {
     { kind: "mob", id: 1, name: "Rich mob", level: [10, 12], elite: false, hostile: true, respawn: 1, coin: 0, zones: [[1, 10]], loot: [[100, 1]], refs: [] },
     { kind: "mob", id: 2, name: "Poor mob", level: [10, 12], elite: false, hostile: true, respawn: 1, coin: 5, zones: [[2, 10]], loot: [[200, 1]], refs: [] },
     { kind: "mob", id: 3, name: "Elite", level: [10, 12], elite: true, hostile: true, respawn: 1, coin: 0, zones: [[2, 10]], loot: [[100, 50]], refs: [] },
-    { kind: "herb", id: 4, respawn: 1, name: "Herb", skill: 50, coin: 0, zones: [[2, 1]], loot: [[100, 1]], refs: [] },
+    { kind: "herb", id: 4, name: "Herb", skill: 50, coin: 0, zones: [[2, 1, 3600]], loot: [[100, 1]], refs: [] },
   ],
 };
 const prices = new Map<number, MarketPrice>([[100, { ask: 100, sold24: 100, vol24: 24 * 1000 }]]);
@@ -66,16 +66,14 @@ test("ranks zones by gold per hour from the sources a player can farm", () => {
   expect(ranked[1].goldPerHour).toBeCloseTo(60 * (5 + 1));
 });
 
-test("sources weigh by respawns per hour, and a one-per-zone node counts once however many positions it has", () => {
-  const herb = (id: number, respawn: number, spawns: number, coin: number, onePerZone?: true): Source => ({
-    kind: "herb", id, name: "h", skill: 1, respawn, coin, zones: [[1, spawns]], loot: [], refs: [], ...(onePerZone && { onePerZone }),
+test("nodes weigh and stop at how many appear per hour, however many spots they have", () => {
+  const herb = (id: number, spots: number, perHour: number, coin: number): Source => ({
+    kind: "herb", id, name: "h", skill: 1, coin, zones: [[1, spots, perHour]], loot: [], refs: [],
   });
-  const herbs = { ...settings, kind: "herb" as const };
-  const coin = (sources: Source[]) => zoneYields({ ...world, sources }, herbs)[0].coinPerAction;
-  // 10 common nodes respawn 120 times an hour; 10 slow ones 10 times.
-  expect(coin([herb(1, 300, 10, 0), herb(2, 3600, 10, 130)])).toBeCloseTo(10);
-  // One lotus an hour next to 120 common nodes.
-  expect(coin([herb(1, 300, 10, 0), herb(2, 3600, 10, 121, true)])).toBeCloseTo(1);
+  // Nine common nodes an hour for every rare one, though the rare one has more spots.
+  const [zone] = rankZones({ ...world, sources: [herb(1, 10, 18, 0), herb(2, 40, 2, 130)] }, prices, { ...settings, kind: "herb" });
+  expect(zone.yield.coinPerAction).toBeCloseTo(13);
+  expect(zone.actionsPerHour).toBeCloseTo(20);
 });
 
 test("rankings leave out mobs without a regular spawn", () => {

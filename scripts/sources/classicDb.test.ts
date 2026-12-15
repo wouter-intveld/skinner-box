@@ -7,11 +7,11 @@ const creatures = (values: string) => table("creature", ["guid", "id", "spawntim
 
 test("respawn times average respawns per hour, so a timer of days does not hide the other spawns", () => {
   // 12 and practically 0 respawns an hour average to 6: one per 600 seconds.
-  expect(respawnTimes(creatures("(1,7,300,300),(2,7,90000000,90000000)"), "creature", new Map()).get(7)).toBe(600);
+  expect(respawnTimes(creatures("(1,7,300,300),(2,7,90000000,90000000)"), new Map()).get(7)).toBe(600);
 });
 
 test("a spawn that picks one of two entries counts half for each, and a spawn without a timer uses the default", () => {
-  const times = respawnTimes(creatures("(1,0,300,300),(2,9,0,0)"), "creature", new Map([[1, [7, 8]]]));
+  const times = respawnTimes(creatures("(1,0,300,300),(2,9,0,0)"), new Map([[1, [7, 8]]]));
   expect([...times]).toEqual([[7, 600], [8, 600], [9, 300]]);
 });
 

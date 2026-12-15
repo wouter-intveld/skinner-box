@@ -31,7 +31,7 @@ const world: World = {
     mob(1, [[1, 40]], [[ITEM, 0.01]]),
     mob(2, [[2, 5]], [], [[9, 1]]),
     mob(3, [[1, 10], [3, 7]], [[200, 1]]),
-    { kind: "herb", id: 4, respawn: 1, name: "herb", skill: 1, coin: 0, zones: [[3, 2]], loot: [[ITEM, 1]], refs: [] },
+    { kind: "herb", id: 4, name: "herb", skill: 1, coin: 0, zones: [[3, 2, 3600]], loot: [[ITEM, 1]], refs: [] },
   ],
 };
 

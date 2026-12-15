@@ -54,7 +54,8 @@ export function build(sources: Sources): BuildResult {
   const book = lootBook(classic);
   const index = zoneIndex(pfQuest, forever, wago);
   const { mobs: mobsPlaced, blended: blendedMobs } = mobs(input, book, index);
-  const placed = [...mobsPlaced, ...objects(classic, pfQuest, wago, book)];
+  const { objects: objectsPlaced, limited: limitedNodes } = objects(classic, pfQuest, wago, book);
+  const placed = [...mobsPlaced, ...objectsPlaced];
   const spawned = placed.map((p) => p.source);
   const water = fishing(input, book, index, spawned);
   const all: Source[] = [...spawned, ...water.areas];
@@ -90,6 +91,7 @@ export function build(sources: Sources): BuildResult {
     blendedFishing: water.blended,
     pfQuestCreatures: [...pfQuest.creatures.values()].filter((zones) => zones.size > 0).length,
     nodes: count("herb") + count("ore"),
+    limitedNodes,
   };
   return {
     world: {

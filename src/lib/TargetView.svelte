@@ -95,7 +95,7 @@
   const detail = $derived(zones.find((z) => z.zone.id === view.zone) ?? zones[0]);
   const value = $derived(sourceValuer(world, book.prices));
   const shares = $derived(
-    (detail?.sources ?? []).map(({ source, spawns, catches }) => ({ source, spawns, catches, perAction: catches * value(source) })),
+    (detail?.sources ?? []).map((s) => ({ ...s, perAction: s.catches * value(s.source) })),
   );
   const kills = $derived(mob ? (detail?.actionsPerHour ?? rates.mob) : rates.mob);
   const mobDrops = $derived(
@@ -250,7 +250,7 @@
                 <span class="swatch" class:node={s.source.kind !== "mob"}><Pin source={s.source} rank={ranks.get(key)} /></span>
                 {#if url}<a href={url} target="_blank" rel="noreferrer">{s.source.name}</a>{:else}<span>{s.source.name}</span>{/if}
                 <span class="meta">{describeSource(s.source)}</span>
-                <span class="meta">{describeSpawns(s.source, s.spawns)}</span>
+                <span class="meta">{describeSpawns(s.source, s.spawns, s.perHour)}</span>
                 <span class="odds">{formatExpected(s.perAction, KIND_TEXT[s.source.kind].action)}</span>
               </li>
             {/each}

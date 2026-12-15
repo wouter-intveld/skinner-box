@@ -54,7 +54,7 @@
           {/if}
         </span>
         <span class="meta">
-          {describeSource(s.source)} · {describeSpawns(s.source, s.spawns)}{s.source.kind === "fish" ? ` · ${formatPercent(s.catches)} catch` : ""}
+          {describeSource(s.source)} · {describeSpawns(s.source, s.spawns, s.perHour)}{s.source.kind === "fish" ? ` · ${formatPercent(s.catches)} catch` : ""}
         </span>
       </span>
       <Money copper={s.perAction} />

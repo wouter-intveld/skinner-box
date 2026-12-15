@@ -35,6 +35,8 @@ export interface ItemYield {
 export interface SourceShare {
   source: Source;
   spawns: number;
+  /** Nodes that appear in the zone per hour; only herbs and ore have it. */
+  perHour?: number;
   /** Share of casts that catch something; 1 for anything but open water. */
   catches: number;
   perAction: number;
@@ -47,7 +49,7 @@ export interface ZoneYield {
   coinPerAction: number;
   unitsPerAction: Map<number, number>;
   /** Every eligible source. Open water yields only from the first area; the others are alternatives. */
-  sources: { source: Source; spawns: number; catches: number }[];
+  sources: { source: Source; spawns: number; perHour?: number; catches: number }[];
   /** Kills or gathers per hour the zone's spawns allow; absent for pools and open water, which keep their own rate. */
   respawnsPerHour?: number;
 }
@@ -142,22 +144,22 @@ export function sourceValuer(world: World, prices: Map<number, MarketPrice>): So
     lootValue(source) + source.refs.reduce((sum, [table, rolls]) => sum + rolls * tableValue(table), 0);
 }
 
+type Present = { source: Source; spawns: number; perHour?: number };
+
 /** How often a source can be farmed in a zone: respawns per hour, or its number of spots for pools and open water. */
-export function availability({ source, spawns }: { source: Source; spawns: number }): number {
-  if (source.kind === "fish" || source.kind === "pool") return spawns;
-  const up = source.kind !== "mob" && source.onePerZone ? Math.min(1, spawns) : spawns;
-  return (up * 3600) / source.respawn;
+export function availability({ source, spawns, perHour }: Present): number {
+  return source.kind === "mob" ? (spawns * 3600) / source.respawn : (perHour ?? spawns);
 }
 
 /** Kills or gathers per hour spawns of one kind allow; undefined for pools and open water. */
-export const respawnsPerHour = (sources: { source: Source; spawns: number }[]): number | undefined =>
+export const respawnsPerHour = (sources: Present[]): number | undefined =>
   sources.some(({ source }) => source.kind === "fish" || source.kind === "pool")
     ? undefined
     : sources.reduce((sum, s) => sum + availability(s), 0);
 
 /** Keep the chosen fishing area first on the map and list. Rank other sources by uncapped value per action. */
 export function sourceShares(sources: ZoneYield["sources"], value: SourceValuer): SourceShare[] {
-  const shares = sources.map(({ source, spawns, catches }) => ({ source, spawns, catches, perAction: catches * value(source) }));
+  const shares = sources.map((s) => ({ ...s, perAction: s.catches * value(s.source) }));
   const chosen = shares[0]?.source.kind === "fish" ? shares.shift() : undefined;
   shares.sort((a, b) => b.perAction - a.perAction);
   if (chosen) shares.unshift(chosen);
@@ -166,13 +168,13 @@ export function sourceShares(sources: ZoneYield["sources"], value: SourceValuer)
 
 /** One yield per zone, or per open-water area because you fish from one spot. */
 export function zoneYields(world: World, filter: Filter): ZoneYield[] {
-  const byZone = new Map<number, { source: Source; spawns: number }[]>();
+  const byZone = new Map<number, Present[]>();
   for (const source of world.sources) {
     if (!eligible(source, filter)) continue;
-    for (const [zone, spawns] of source.zones) {
+    for (const [zone, spawns, perHour] of source.zones) {
       const present = byZone.get(zone);
-      if (present) present.push({ source, spawns });
-      else byZone.set(zone, [{ source, spawns }]);
+      if (present) present.push({ source, spawns, perHour });
+      else byZone.set(zone, [{ source, spawns, perHour }]);
     }
   }
 

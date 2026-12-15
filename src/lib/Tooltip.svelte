@@ -2,6 +2,7 @@
   import Money from "./Money.svelte";
   import type { PriceBook } from "./prices";
   import { coinOf, fairPrice, sourceLoot, unitValue } from "./scoring";
+  import { formatCount } from "./session";
   import { TIP_MARGIN, tipLeft } from "./tipPosition";
   import { tooltip } from "./tooltip.svelte";
   import { KIND_TEXT, formatExpected, formatPercent } from "./format";
@@ -99,7 +100,7 @@
         </div>
       {/if}
     {:else}
-      {@const { source: s, spawns, catches, perAction } = tooltip.tip.share}
+      {@const { source: s, spawns, perHour, catches, perAction } = tooltip.tip.share}
       {@const text = KIND_TEXT[s.kind]}
       {@const coin = coinOf(s, world)}
       <!-- Open water loot is per catch, while its value per cast counts the casts that catch nothing. -->
@@ -122,7 +123,7 @@
         <p class="dim">{s.catches} catches per pool · {spawns} spots in this zone</p>
       {:else}
         <p>Requires {text.skill}{s.skill ? ` (${s.skill})` : ""}</p>
-        <p class="dim">{spawns} nodes in this zone</p>
+        <p class="dim">{spawns} spots in this zone, about {formatCount(perHour ?? spawns)} nodes per hour</p>
       {/if}
       <p class="money-line gold">Per {text.action}: <Money copper={perAction} /></p>
       {#if drops.length}

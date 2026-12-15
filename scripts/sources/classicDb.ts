@@ -3,12 +3,13 @@
 import type { Item } from "../../src/lib/world";
 import type { LootRow } from "../world/loot";
 import { cached } from "./cache";
+import { objectAppearances, type Appearance } from "./objectSpawns";
 import { rows, type Row } from "./sql";
 
 export const DUMP = "ClassicDB_1_12_1_z2815";
 const URL = `https://raw.githubusercontent.com/cmangos/classic-db/master/Full_DB/${DUMP}.sql.gz`;
 
-/** The median classic-db respawn time, for spawns without a known one. */
+/** The median classic-db respawn time, for creatures without a known one. */
 export const DEFAULT_RESPAWN = 300;
 
 const DAY_MINUTES = 1440;
@@ -57,8 +58,8 @@ export interface ClassicDb {
   respawn: Map<number, number>;
   /** Creatures with a spawn outside game events. */
   regular: Set<number>;
-  /** Seconds before an object comes back, for objects with spawns. */
-  objectRespawn: Map<number, number>;
+  /** How often objects appear, per pool or spawn group. */
+  appearances: Appearance[];
   objects: GameObject[];
   /** Fishing skill per area. */
   fishingSkill: Map<number, number>;
@@ -150,9 +151,9 @@ export function spawnEntries(sql: string, table: Spawned): Map<number, number[]>
  * Averages respawns per hour, not seconds, so one spawn with a timer of days does not hide the others. A spawn that
  * picks one of several entries counts for each with its share.
  */
-export function respawnTimes(sql: string, table: Spawned, entries: Map<number, number[]>): Map<number, number> {
+export function respawnTimes(sql: string, entries: Map<number, number[]>): Map<number, number> {
   const rates = new Map<number, number[]>();
-  for (const r of rows(sql, table, ["guid", "id", "spawntimesecsmin", "spawntimesecsmax"])) {
+  for (const r of rows(sql, "creature", ["guid", "id", "spawntimesecsmin", "spawntimesecsmax"])) {
     const seconds = (Number(r.spawntimesecsmin) + Number(r.spawntimesecsmax)) / 2;
     const ids = Number(r.id) ? [Number(r.id)] : (entries.get(Number(r.guid)) ?? []);
     for (const id of ids) {
@@ -184,9 +185,9 @@ export function parseClassicDb(sql: string): ClassicDb {
       level: [Number(t.MinLevel), Number(t.MaxLevel)],
       elite: Number(t.Rank) > 0,
     })),
-    respawn: respawnTimes(sql, "creature", creatureSpawns),
+    respawn: respawnTimes(sql, creatureSpawns),
     regular: regularCreatures(sql, creatureSpawns),
-    objectRespawn: respawnTimes(sql, "gameobject", spawnEntries(sql, "gameobject")),
+    appearances: objectAppearances(sql, spawnEntries(sql, "gameobject")),
     objects: rows(sql, "gameobject_template", OBJECT_COLUMNS).map((t) => ({
       id: Number(t.entry),
       name: String(t.name),

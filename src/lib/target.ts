@@ -4,6 +4,8 @@ import type { Source, World, Zone } from "./world";
 export interface TargetSource {
   source: Source;
   spawns: number;
+  /** Nodes that appear in the zone per hour; only herbs and ore have it. */
+  perHour?: number;
   /** Share of casts that catch something at the fishing skill; 1 for anything but open water. */
   catches: number;
   /** Expected number of the target item per kill, gather, cast or pool. */
@@ -42,7 +44,7 @@ export function mobZones(world: World, mobId: number, rates: Rates): TargetZone[
 }
 
 /** A source with the expected count per kill, gather, catch or pool, before the fishing skill applies. */
-export type ItemSource = Omit<TargetSource, "spawns" | "catches">;
+export type ItemSource = Omit<TargetSource, "spawns" | "perHour" | "catches">;
 
 function expectedCount(source: Source, item: number, tables: Map<number, number>): number {
   let n = source.loot.find(([id]) => id === item)?.[1] ?? 0;
@@ -104,11 +106,11 @@ export function targetZones(
     const catches = source.kind === "fish" ? catchChance(fishing, source.skill) : 1;
     const perAction = catches * perCatch;
     if (perAction === 0) continue;
-    for (const [zone, spawns] of source.zones) {
+    for (const [zone, spawns, perHour] of source.zones) {
       if (source.kind === "pool" && (fishingOf.get(zone) ?? 0) > fishing) continue;
       const list = byZone.get(zone);
-      if (list) list.push({ source, spawns, catches, perAction });
-      else byZone.set(zone, [{ source, spawns, catches, perAction }]);
+      if (list) list.push({ source, spawns, perHour, catches, perAction });
+      else byZone.set(zone, [{ source, spawns, perHour, catches, perAction }]);
     }
   }
 
