@@ -210,7 +210,7 @@
   {#if filter}
   <div class="tabs" role="tablist">
     {#each KINDS as k (k)}
-      <button role="tab" aria-selected={filter.kind === k} class:active={filter.kind === k} onclick={() => switchKind(k)}>
+      <button role="tab" data-label={KIND_TEXT[k].label} aria-selected={filter.kind === k} class:active={filter.kind === k} onclick={() => switchKind(k)}>
         {KIND_TEXT[k].label}
       </button>
     {/each}
@@ -234,7 +234,7 @@
     <legend>Rank by</legend>
     <div class="tabs">
       {#each RANKINGS as r (r.mode)}
-        <label class:active={mode === r.mode}>
+        <label data-label={r.label} class:active={mode === r.mode}>
           <input type="radio" name="rank" value={r.mode} checked={mode === r.mode} onchange={() => setRank(r.mode)} />
           {r.label}
         </label>
@@ -253,9 +253,9 @@
     <div class="tabs" role="radiogroup" aria-labelledby="session-label">
       {#each SESSION_PRESETS as m (m)}
         {@const on = !customSession && minutes === m}
-        <button role="radio" aria-checked={on} class:active={on} onclick={() => chooseSession(m)}>{m} min</button>
+        <button role="radio" data-label="{m} min" aria-checked={on} class:active={on} onclick={() => chooseSession(m)}>{m} min</button>
       {/each}
-      <button role="radio" aria-checked={customSession} class:active={customSession} onclick={openCustom}>Custom</button>
+      <button role="radio" data-label="Custom" aria-checked={customSession} class:active={customSession} onclick={openCustom}>Custom</button>
     </div>
     {#if customSession}
       <label>
@@ -543,6 +543,7 @@
   }
   .controls .rank label {
     position: relative;
+    flex-direction: column;
     gap: 0;
     padding: 0.3rem 0.7rem;
     border-radius: 7px;
@@ -574,6 +575,15 @@
   .controls .rank label.active {
     background: var(--gold);
     color: #1a1406;
+    font-weight: 600;
+  }
+  /* Every option reserves the width of its bold label, so choosing one does not move the others. */
+  .tabs [data-label]::after {
+    content: attr(data-label) / "";
+    display: block;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
     font-weight: 600;
   }
 
