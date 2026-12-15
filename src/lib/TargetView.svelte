@@ -5,8 +5,8 @@
   import Pin from "./Pin.svelte";
   import { TOP_SOURCES } from "./Pin.svelte";
   import PriceChart from "./PriceChart.svelte";
-  import { errorText } from "./errors";
-  import { fetchHistory, type HistoryRange, type PriceHistory } from "./history";
+  import type { HistoryRange } from "./history";
+  import { PriceHistoryLoader } from "./history.svelte";
   import Workspace from "./Workspace.svelte";
   import ZoneMap from "./ZoneMap.svelte";
   import { KIND_TEXT, describeSource, describeSpawns, formatExpected } from "./format";
@@ -76,22 +76,9 @@
   ];
 
   let historyRange: HistoryRange = $state("7d");
-  let history: PriceHistory | undefined = $state.raw();
-  let historyError: string | undefined = $state();
-  let historyRequest = 0;
-
+  const prices = new PriceHistoryLoader();
   $effect(() => {
-    if (itemId === undefined || houses.length === 0) return;
-    const request = ++historyRequest;
-    history = undefined;
-    historyError = undefined;
-    fetchHistory(houses, itemId, historyRange)
-      .then((h) => {
-        if (request === historyRequest) history = h;
-      })
-      .catch((e) => {
-        if (request === historyRequest) historyError = errorText(e);
-      });
+    if (itemId !== undefined && houses.length > 0) prices.show(houses, itemId, historyRange);
   });
   const item = $derived(target.kind === "item" ? world.items[target.id] : undefined);
   const mob = $derived(
@@ -226,14 +213,14 @@
               {/each}
             </span>
           </h3>
-          {#if historyError}
-            <p class="empty">Could not load price history: {historyError}</p>
-          {:else if !history}
+          {#if prices.error}
+            <p class="empty">Could not load price history: {prices.error}</p>
+          {:else if !prices.history}
             <p class="empty">Loading price history…</p>
-          {:else if history.points.length < 2}
+          {:else if prices.history.points.length < 2}
             <p class="empty">No price history for this item at this auction house yet.</p>
           {:else}
-            <PriceChart {history} />
+            <PriceChart history={prices.history} />
           {/if}
         {/if}
         {#if mob}
