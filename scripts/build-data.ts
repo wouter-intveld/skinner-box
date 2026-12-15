@@ -136,9 +136,17 @@ function toLoot(expected: Map<number, number>): LootYield {
 
 const hasLoot = ({ coin, loot }: LootYield) => coin > 0 || loot.length > 0;
 
-const sql = await cached(`${DUMP}.sql`, DUMP_URL, true);
+// The downloads do not depend on each other, so they run together.
+const [sql, zonesLua, unitsLua, objectsLua, areaCsv, overlayCsv] = await Promise.all([
+  cached(`${DUMP}.sql`, DUMP_URL, true),
+  cached("pf-zones.lua", `${PFQUEST}/enUS/zones.lua`),
+  cached("pf-units.lua", `${PFQUEST}/units.lua`),
+  cached("pf-objects.lua", `${PFQUEST}/objects.lua`),
+  cached("AreaTable.csv", AREA_TABLE_URL),
+  cached("WorldMapOverlay.csv", MAP_OVERLAY_URL),
+]);
 const zoneNames = new Map(
-  [...(await cached("pf-zones.lua", `${PFQUEST}/enUS/zones.lua`)).matchAll(/\[(\d+)\] = "(.*)",/g)].map((m) => [
+  [...zonesLua.matchAll(/\[(\d+)\] = "(.*)",/g)].map((m) => [
     Number(m[1]),
     m[2].replace(/\\'/g, "'"),
   ]),
@@ -195,7 +203,7 @@ const addSource = (source: WithoutZones<Source>, where: Map<number, Point[]>) =>
 };
 
 const creatureLoot = indexLoot(lootRows(sql, "creature_loot_template"));
-const units = spawnsByZone(await cached("pf-units.lua", `${PFQUEST}/units.lua`));
+const units = spawnsByZone(unitsLua);
 for (const t of rows(sql, "creature_template")) {
   const id = Number(t.Entry);
   const where = units.spawns.get(id);
@@ -227,7 +235,7 @@ for (const lock of csv(source("Lock"))) {
   }
 }
 const objectLoot = indexLoot(lootRows(sql, "gameobject_loot_template"));
-const objectSpawns = spawnsByZone(await cached("pf-objects.lua", `${PFQUEST}/objects.lua`)).spawns;
+const objectSpawns = spawnsByZone(objectsLua).spawns;
 for (const t of rows(sql, "gameobject_template")) {
   const where = objectSpawns.get(Number(t.entry));
   if (!where?.size) continue;
@@ -270,7 +278,7 @@ for (const t of rows(sql, "gameobject_template")) {
 // skill uses its zone's. Only zones that also have spawns count, which leaves out instances and open sea.
 const zoneIds = new Set(sources.flatMap((s) => s.zones.map(([zone]) => zone)));
 const parentArea = new Map(
-  csv(await cached("AreaTable.csv", AREA_TABLE_URL)).map((a) => [Number(a.ID), Number(a.ParentAreaID)]),
+  csv(areaCsv).map((a) => [Number(a.ID), Number(a.ParentAreaID)]),
 );
 const zoneOf = (area: number) => {
   let id = area;
@@ -279,7 +287,7 @@ const zoneOf = (area: number) => {
 };
 // The hover rectangle of a subzone's map overlay outlines where it lies; an overlay can serve several areas.
 const areaRects = new Map<number, Rect>();
-for (const o of csv(await cached("WorldMapOverlay.csv", MAP_OVERLAY_URL))) {
+for (const o of csv(overlayCsv)) {
   const x = (v: string) => round((Number(v) / MAP_WIDTH) * 100);
   const y = (v: string) => round((Number(v) / MAP_HEIGHT) * 100);
   const rect: Rect = [x(o.HitRectLeft), y(o.HitRectTop), x(o.HitRectRight), y(o.HitRectBottom)];
