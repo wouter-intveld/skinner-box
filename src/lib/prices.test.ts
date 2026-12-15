@@ -175,11 +175,12 @@ describe("fetchJson", () => {
   }
 
   const realFetch = globalThis.fetch;
-  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  let warn: ReturnType<typeof spyOn>;
+  beforeEach(() => (warn = spyOn(console, "warn").mockImplementation(() => {})));
   afterEach(() => {
     globalThis.fetch = realFetch;
     delete (globalThis as { caches?: unknown }).caches;
-    warn.mockClear();
+    warn.mockRestore();
   });
 
   describe("cache timestamps", () => {
