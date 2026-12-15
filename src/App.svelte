@@ -28,9 +28,9 @@
   import ZoneMap from "./lib/ZoneMap.svelte";
   import { errorText } from "./lib/errors";
   import { FavoriteList, browserFavorites, setFavorites } from "./lib/favorites.svelte";
-  import { encodeFarmQuery, rankMode, withRank, type FarmFilter, type FarmNotice } from "./lib/farmView";
+  import { encodeFarmQuery, rankMode, type FarmFilter, type FarmNotice } from "./lib/farmView";
   import { market } from "./lib/market.svelte";
-  import { Navigation, browserHistory, editFilter, targetView, withKind, zoneView } from "./lib/navigation.svelte";
+  import { Navigation, browserHistory, targetView } from "./lib/navigation.svelte";
   import { KIND_TEXT, formatPercent } from "./lib/format";
   import { DEFAULT_MARKET, KINDS, LIMITS, skillLimit } from "./lib/prefs";
   import { validMarketKey } from "./lib/prices";
@@ -47,7 +47,8 @@
   import { createMinutesField } from "./lib/minutesField.svelte";
   import { SESSION_PRESETS, forSession, formatCount } from "./lib/session";
   import { createSettings } from "./lib/settings.svelte";
-  import { includesMobs, itemSources, type Target, type TargetSort } from "./lib/target";
+  import { includesMobs, itemSources, type Target } from "./lib/target";
+  import { viewActions } from "./lib/viewActions";
   import { sourceKey, type SourceKind, type World } from "./lib/world";
 
   const RANKINGS: { mode: IncomeMode; label: string }[] = [
@@ -62,7 +63,8 @@
     "unavailable-zone": "The chosen zone is not among these results, so the best zone is shown.",
   };
 
-  const { live, saved, set, setRate, replaceMarketKey, saveFilterEdit, saveKind, saveTarget } = createSettings();
+  const settings = createSettings();
+  const { live, saved, set, setRate, replaceMarketKey } = settings;
   let highlight: string | undefined = $state();
 
   // Links and history decide what this tab shows; only deliberate edits below also change saved preferences.
@@ -215,58 +217,7 @@
 
   const targetHref = (target: Target) => encodeFarmQuery(targetView(target, live, view));
 
-  function chooseTarget(target: Target) {
-    const next = targetView(target, live, view);
-    if (next === view) return;
-    saveTarget(target);
-    nav.go(next);
-  }
-
-  // A zone from the search leaves a target farm and opens the ranking with the zone pinned. Widened levels stay on screen only.
-  function chooseZone(zone: number) {
-    if (!world || !view) return;
-    const from = view.view === "ranked" ? view : nav.back;
-    const next = zoneView(from, zone, world, saved());
-    if (!next) return;
-    if (view.view !== "ranked") saveTarget(null);
-    if (next.filter.kind !== from.filter.kind) saveKind(next.filter.kind);
-    nav.go(next);
-  }
-
-  function backToZones() {
-    nav.go(nav.backFrom(saveTarget(null)));
-  }
-
-  function switchKind(kind: SourceKind) {
-    if (view?.view !== "ranked" || view.filter.kind === kind) return;
-    nav.go(withKind(view, kind, saveKind(kind)));
-  }
-
-  function edit(change: Partial<FarmFilter>) {
-    if (view?.view !== "ranked") return;
-    const next = editFilter(view.filter, change);
-    if (!next) return;
-    saveFilterEdit(change);
-    nav.edit({ ...view, filter: next });
-  }
-
-  // The ranking belongs to the view on screen, like its filters, but is never a saved preference.
-  function setRank(next: IncomeMode) {
-    if (view?.view !== "ranked") return;
-    nav.edit(withRank(view, next));
-  }
-
-  function setSort(sort: TargetSort) {
-    if (view?.view !== "item") return;
-    set("targetSort", sort);
-    nav.edit({ ...view, sort });
-  }
-
-  function setMobs(mobs: boolean) {
-    if (view?.view !== "item") return;
-    set("targetMobs", mobs);
-    nav.edit({ ...view, mobs });
-  }
+  const { chooseTarget, chooseZone, backToZones, switchKind, edit, setRank, setSort, setMobs } = viewActions(nav, settings, () => world);
 
   // A number field shows what is applied once the user leaves it, dropping input the filters rejected.
   function settle(input: HTMLInputElement, value: number) {
