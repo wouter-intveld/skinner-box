@@ -4,8 +4,8 @@ WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 # The data layer copies only the generator and its inputs, so app changes reuse it.
-# Downloads (classic-db, pfQuest, wago.tools) refresh only when this layer rebuilds, for example with --no-cache.
-COPY scripts/build-data.ts scripts/sql.ts scripts/loot.ts ./scripts/
+# Downloads (classic-db, pfQuest, forever-db, wago.tools) refresh only when this layer rebuilds, for example with --no-cache.
+COPY scripts/build-data.ts scripts/sql.ts scripts/loot.ts scripts/forever.ts ./scripts/
 COPY src/lib/world.ts ./src/lib/
 COPY data ./data
 RUN bun run data

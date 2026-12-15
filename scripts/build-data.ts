@@ -3,6 +3,17 @@ import { mkdir, rm } from "node:fs/promises";
 import { csv, rows } from "./sql";
 import { containerCoin, expectedLoot, indexLoot, openContainers, type ExpectedLoot, type LootRow, type LootTable } from "./loot";
 import {
+  MIN_KILLS,
+  averageStacks,
+  blend,
+  foreverLoot,
+  killsOf,
+  lootCorrections,
+  zoneSpots,
+  zonesByMap,
+  type ForeverDb,
+} from "./forever";
+import {
   sourceKey,
   type Item,
   type Loot,
@@ -18,8 +29,11 @@ import {
 const DUMP = "ClassicDB_1_12_1_z2815";
 const DUMP_URL = `https://raw.githubusercontent.com/cmangos/classic-db/master/Full_DB/${DUMP}.sql.gz`;
 const PFQUEST = "https://raw.githubusercontent.com/shagu/pfQuest/master/db";
-const AREA_TABLE_URL = "https://wago.tools/db2/AreaTable/csv?build=1.15.8.63829";
-const MAP_OVERLAY_URL = "https://wago.tools/db2/WorldMapOverlay/csv?build=1.15.8.63829";
+// The WoW Forever client build; data/sources/*.csv come from the same build.
+const WAGO_BUILD = "1.60.1.71427";
+const AREA_TABLE_URL = `https://wago.tools/db2/AreaTable/csv?build=${WAGO_BUILD}`;
+const MAP_OVERLAY_URL = `https://wago.tools/db2/WorldMapOverlay/csv?build=${WAGO_BUILD}`;
+const FOREVER_DB_URL = "https://github.com/foreverfraddons/forever-db/releases/download/latest/forever.json.gz";
 // World map overlays are placed on a 1002 x 668 canvas, the frame of the zone map images.
 const MAP_WIDTH = 1002;
 const MAP_HEIGHT = 668;
@@ -29,7 +43,7 @@ const OUT = "public/data/world.json";
 const SPAWNS_DIR = "public/data/spawns";
 // With --if-stale the script stops early while this hash of its inputs still matches the generated data.
 const FINGERPRINT = ".cache/world-inputs.sha256";
-const INPUTS = ["scripts/build-data.ts", "scripts/sql.ts", "scripts/loot.ts", "src/lib/world.ts"];
+const INPUTS = ["scripts/build-data.ts", "scripts/sql.ts", "scripts/loot.ts", "scripts/forever.ts", "src/lib/world.ts"];
 const LOCK_KEY_SKILL = 2;
 const SKILL_KIND: Record<number, "herb" | "ore"> = { 2: "herb", 3: "ore" };
 const GAMEOBJECT_TYPE_CHEST = 3;
@@ -137,14 +151,16 @@ function toLoot(expected: Map<number, number>): LootYield {
 const hasLoot = ({ coin, loot }: LootYield) => coin > 0 || loot.length > 0;
 
 // The downloads do not depend on each other, so they run together.
-const [sql, zonesLua, unitsLua, objectsLua, areaCsv, overlayCsv] = await Promise.all([
+const [sql, zonesLua, unitsLua, objectsLua, areaCsv, overlayCsv, foreverJson] = await Promise.all([
   cached(`${DUMP}.sql`, DUMP_URL, true),
   cached("pf-zones.lua", `${PFQUEST}/enUS/zones.lua`),
   cached("pf-units.lua", `${PFQUEST}/units.lua`),
   cached("pf-objects.lua", `${PFQUEST}/objects.lua`),
-  cached("AreaTable.csv", AREA_TABLE_URL),
-  cached("WorldMapOverlay.csv", MAP_OVERLAY_URL),
+  cached(`AreaTable-${WAGO_BUILD}.csv`, AREA_TABLE_URL),
+  cached(`WorldMapOverlay-${WAGO_BUILD}.csv`, MAP_OVERLAY_URL),
+  cached("forever.json", FOREVER_DB_URL, true),
 ]);
+const forever: ForeverDb = JSON.parse(foreverJson);
 const zoneNames = new Map(
   [...zonesLua.matchAll(/\[(\d+)\] = "(.*)",/g)].map((m) => [
     Number(m[1]),
@@ -170,7 +186,8 @@ const peacefulTemplates = new Set(
     .map((t) => Number(t.ID)),
 );
 
-const refs = indexLoot(lootRows(sql, "reference_loot_template"));
+const referenceRows = lootRows(sql, "reference_loot_template");
+const refs = indexLoot(referenceRows);
 const itemTemplates = rows(sql, "item_template");
 const itemLoot = indexLoot(lootRows(sql, "item_loot_template"));
 const containers = new Map<number, ExpectedLoot>();
@@ -202,14 +219,48 @@ const addSource = (source: WithoutZones<Source>, where: Map<number, Point[]>) =>
   points.set(sourceKey(source), where);
 };
 
-const creatureLoot = indexLoot(lootRows(sql, "creature_loot_template"));
+const creatureRows = lootRows(sql, "creature_loot_template");
+const creatureLoot = indexLoot(creatureRows);
+const stacks = averageStacks([...creatureRows, ...referenceRows]);
 const units = spawnsByZone(unitsLua);
+// forever-db's spots only count in zones pfQuest has spawns in, the zones with a Classic map.
+const pfQuestZones = new Set([...units.spawns.values()].flatMap((zones) => [...zones.keys()]));
+const mapZones = zonesByMap(forever.zbord, pfQuestZones);
+const foreverSpots = (id: number) => zoneSpots(forever.spz[`c${id}`] ?? {}, mapZones);
+
+// Expected count per item from a source's own loot and its shared tables, added up as the app does.
+function itemCounts({ loot, refs }: Pick<Source, "loot" | "refs">): Map<number, number> {
+  const counts = new Map(loot);
+  for (const [ref, rolls] of refs) {
+    for (const [item, n] of sharedTable(ref).loot) counts.set(item, (counts.get(item) ?? 0) + rolls * n);
+  }
+  return counts;
+}
+// A correction can cancel most of a shared table's count, so it keeps more digits than `round`.
+function corrected(loot: Loot, corrections: Map<number, number>): Loot {
+  const merged = new Map(loot);
+  for (const [item, n] of corrections) merged.set(item, Number(((merged.get(item) ?? 0) + n).toPrecision(8)));
+  return [...merged].filter(([, n]) => n !== 0);
+}
+
+const classicMobs = new Set<number>();
 for (const t of rows(sql, "creature_template")) {
   const id = Number(t.Entry);
-  const where = units.spawns.get(id);
-  if (!where?.size || units.friendly.has(id) || peacefulTemplates.has(Number(t.Faction))) continue;
+  classicMobs.add(id);
+  // pfQuest has no spawns for some mobs Forever players met; forever-db's map spots fill in.
+  const where = units.spawns.get(id)?.size ? units.spawns.get(id)! : foreverSpots(id);
+  if (!where.size || units.friendly.has(id) || peacefulTemplates.has(Number(t.Faction))) continue;
   const drops = roll(creatureLoot, Number(t.LootId));
-  drops.coin += (Number(t.MinLootGold) + Number(t.MaxLootGold)) / 2;
+  const seen = forever.seen[`c${id}`];
+  if (seen) {
+    // Containers already count as their contents, so a Forever rate for the container itself would count it twice.
+    const corrections = lootCorrections(itemCounts(drops), stacks, seen);
+    for (const item of corrections.keys()) if (containers.has(item)) corrections.delete(item);
+    drops.loot = corrected(drops.loot, corrections);
+  }
+  const money = (Number(t.MinLootGold) + Number(t.MaxLootGold)) / 2;
+  const gold = forever.gold[id];
+  drops.coin += gold?.[3] ? blend(gold[0] * gold[3], gold[3], money) : money;
   if (!hasLoot(drops) && !drops.refs.length) continue;
   addSource(
     {
@@ -223,6 +274,21 @@ for (const t of rows(sql, "creature_template")) {
     },
     where,
   );
+}
+
+// Mobs only Forever has, once they have enough kills for their counts to stand on their own. forever-db does not say
+// whether they attack on sight, so they count as hostile.
+for (const [key, seen] of Object.entries(forever.seen)) {
+  const id = Number(key.slice(1));
+  const npc = forever.npc[id];
+  if (!key.startsWith("c") || classicMobs.has(id) || !npc || forever.nfac[id] || killsOf(seen) < MIN_KILLS) continue;
+  const where = foreverSpots(id);
+  if (!where.size) continue;
+  const drops = toLoot(foreverLoot(stacks, seen));
+  const gold = forever.gold[id];
+  if (gold?.[3]) drops.coin += gold[0];
+  const [name, , minLevel, maxLevel, rank] = npc;
+  addSource({ kind: "mob", id, name, level: [minLevel, maxLevel], elite: rank > 0, hostile: true, ...drops, refs: [] }, where);
 }
 
 const gatherSkill = new Map<number, { kind: "herb" | "ore"; skill: number }>();
@@ -365,8 +431,50 @@ for (const t of itemTemplates) {
     description: String(t.description),
   };
 }
+// Items new in Forever only have forever-db's client data: no stats, armor or description.
+for (const id of used) {
+  if (items[id]) continue;
+  const row = forever.item[id];
+  if (!row) throw new Error(`item ${id} drops, but neither classic-db nor forever-db describes it`);
+  const [name, quality, requiredLevel, level, cls, sub, slot] = row;
+  const info = forever.iinfo[id];
+  const bonding = info?.[0] ?? 0;
+  items[id] = {
+    name,
+    quality,
+    vendor: forever.iprice[id]?.[1] ?? 0,
+    soulbound: bonding === BIND_ON_PICKUP || bonding === QUEST_ITEM,
+    bonding,
+    unique: info?.[2] === 1,
+    cls,
+    sub,
+    slot,
+    level,
+    requiredLevel,
+    armor: 0,
+    block: 0,
+    speed: info?.[4] ?? 0,
+    stats: [],
+    resistances: [],
+    durability: 0,
+    bagSlots: info?.[3] ?? 0,
+    randomEnchant: false,
+    description: "",
+  };
+}
 
-const world: World = { source: `cmangos classic-db ${DUMP}, spawns from pfQuest, areas from wago.tools`, zones, sources, lootTables, items };
+// Corrections may be negative where a shared table drops the item; what a source yields in total never is.
+for (const s of sources) {
+  for (const [item, n] of itemCounts(s)) if (n < 0) throw new Error(`${sourceKey(s)} expects ${n} of item ${item}`);
+}
+
+const world: World = {
+  source: `cmangos classic-db ${DUMP} blended with forever-db ${forever.meta.build} drop counts, spawns from pfQuest and forever-db, areas from wago.tools ${WAGO_BUILD}`,
+  zones,
+  sources,
+  lootTables,
+  items,
+};
 await Bun.write(OUT, JSON.stringify(world));
 
 await rm(SPAWNS_DIR, { recursive: true, force: true });

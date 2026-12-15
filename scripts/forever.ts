@@ -1,0 +1,94 @@
+// Drop counts recorded in WoW Forever, from forever-db's master `forever.json`, blended into the classic-db rates.
+//
+// forever-db counts per mob and item how many looted corpses held the item, not how many units dropped, so a Forever
+// rate times the item's average classic-db stack size is an expected count. A classic-db rate counts as PRIOR_KILLS
+// kills: with few Forever kills it dominates, and the Forever rate takes over as kills add up.
+
+import type { LootRow } from "./loot";
+import type { Point } from "../src/lib/world";
+
+/** Counts per item id: [corpses that held the item, corpses looted]. */
+export type Seen = Record<string, [drops: number, corpses: number]>;
+
+/** The tables of forever-db's `forever.json` the build reads. Ids are object keys, so they are strings. */
+export interface ForeverDb {
+  meta: { build: string };
+  /** Per mob as `c<id>`. */
+  seen: Record<string, Seen>;
+  /** Per mob: average copper per kill, smallest pile, largest pile, kills. */
+  gold: Record<string, [average: number, min: number | null, max: number | null, kills: number]>;
+  npc: Record<string, [name: string, title: string | null, minLevel: number, maxLevel: number, rank: number]>;
+  /** NPCs friendly to a faction: "A", "H" or "AH". */
+  nfac: Record<string, string>;
+  /** Map spots per `c<id>` and UiMap id, as x, y pairs from 0 to 1000. */
+  spz: Record<string, Record<string, number[]>>;
+  /** Zones by area id, with their UiMap id. */
+  zbord: Record<string, { ui?: number }>;
+  item: Record<string, [name: string, quality: number, requiredLevel: number, itemLevel: number, cls: number, sub: number, slot: number]>;
+  iprice: Record<string, [buy: number, sell: number]>;
+  iinfo: Record<string, [bonding: number, stack: number, maxCount: number, bagSlots: number, speed: number]>;
+}
+
+export const PRIOR_KILLS = 20;
+/** Kills a mob classic-db does not know needs before its Forever counts are used on their own. */
+export const MIN_KILLS = 20;
+
+/** Average of `total` over `count` kills, with `prior` counting as PRIOR_KILLS kills. */
+export const blend = (total: number, count: number, prior: number) => (total + PRIOR_KILLS * prior) / (count + PRIOR_KILLS);
+
+/** Corpses behind a mob's counts: the most any of its items was counted over. */
+export const killsOf = (seen: Seen) => Math.max(0, ...Object.values(seen).map(([, corpses]) => corpses));
+
+/** Average stack per item over the classic-db rows that drop it directly. */
+export function averageStacks(rows: LootRow[]): Map<number, number> {
+  const sums = new Map<number, [sum: number, rows: number]>();
+  for (const r of rows) {
+    if (r.minOrRef <= 0) continue;
+    const [sum, n] = sums.get(r.item) ?? [0, 0];
+    sums.set(r.item, [sum + (r.minOrRef + r.max) / 2, n + 1]);
+  }
+  return new Map([...sums].map(([item, [sum, n]]) => [item, sum / n]));
+}
+
+/**
+ * What to add to classic-db's expected count per item (`classic`: own loot and shared tables together) to reach the
+ * blend with Forever's counts. An item Forever never saw changes only when Forever should have seen it at least once,
+ * so rare drops keep their classic-db rate until the kills say something about them.
+ */
+export function lootCorrections(classic: Map<number, number>, stacks: Map<number, number>, seen: Seen): Map<number, number> {
+  const kills = killsOf(seen);
+  const out = new Map<number, number>();
+  for (const item of new Set([...classic.keys(), ...Object.keys(seen).map(Number)])) {
+    const stack = stacks.get(item) ?? 1;
+    const expected = classic.get(item) ?? 0;
+    const [drops, corpses] = seen[item] ?? [0, kills];
+    if (!seen[item] && corpses * (expected / stack) < 1) continue;
+    out.set(item, blend(drops, corpses, expected / stack) * stack - expected);
+  }
+  return out;
+}
+
+/** Expected count per item for a mob classic-db does not know: Forever's rates alone. */
+export function foreverLoot(stacks: Map<number, number>, seen: Seen): Map<number, number> {
+  return new Map(Object.entries(seen).map(([item, [drops, corpses]]) => [Number(item), (drops / corpses) * (stacks.get(Number(item)) ?? 1)]));
+}
+
+/** The zone each UiMap shows, for the zones in `known`: other zones (instances, new Forever zones) have no Classic map. */
+export function zonesByMap(zbord: ForeverDb["zbord"], known: Set<number>): Map<string, number> {
+  const zones = new Map<string, number>();
+  for (const [area, { ui }] of Object.entries(zbord)) if (ui !== undefined && known.has(Number(area))) zones.set(String(ui), Number(area));
+  return zones;
+}
+
+/** An NPC's spots per zone in percent of the zone map, leaving out maps without a zone. */
+export function zoneSpots(spots: Record<string, number[]>, zones: Map<string, number>): Map<number, Point[]> {
+  const out = new Map<number, Point[]>();
+  for (const [map, xy] of Object.entries(spots)) {
+    const zone = zones.get(map);
+    if (zone === undefined) continue;
+    const points = out.get(zone) ?? [];
+    for (let i = 0; i + 1 < xy.length; i += 2) points.push([xy[i] / 10, xy[i + 1] / 10]);
+    out.set(zone, points);
+  }
+  return out;
+}

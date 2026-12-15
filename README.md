@@ -27,7 +27,7 @@ bun install
 bun run dev
 ```
 
-`dev` and `build` generate `public/data/world.json` (about 3 MB) when it is missing or the generator changed. Run `bun run data` to regenerate it anyway.
+`dev` and `build` generate `public/data/world.json` (about 4 MB) when it is missing or the generator changed. Run `bun run data` to regenerate it anyway.
 
 ## Links
 
@@ -76,9 +76,10 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 | --- | --- | --- |
 | Prices, 24h volume, item icons | [auctionhouse.tk.gg](https://auctionhouse.tk.gg/data/) `/api/m/{market}` | Live in the browser, cached 15 minutes |
 | Loot tables, coin, levels, vendor prices, fishing loot and skill per area, container contents | [cmangos classic-db](https://github.com/cmangos/classic-db) `Full_DB` dump | Build time |
-| Which zone each fishing subzone belongs to, and where it lies on the map | `AreaTable` and `WorldMapOverlay` from [wago.tools](https://wago.tools/db2/AreaTable) | Build time |
+| Drops and coin counted by WoW Forever players per mob, mobs and items new in Forever, map spots of mobs pfQuest has no spawns for | [forever-db](https://github.com/foreverfraddons/forever-db) `forever.json` from its latest release | Build time |
+| Which zone each fishing subzone belongs to, and where it lies on the map | `AreaTable` and `WorldMapOverlay` from [wago.tools](https://wago.tools/db2/AreaTable), WoW Forever client build 1.60.1.71427 | Build time |
 | Spawns per zone | [pfQuest](https://github.com/shagu/pfQuest) `db/units.lua`, `db/objects.lua` | Build time |
-| Herb and ore skill requirements | `data/sources/Lock.csv` from [wago.tools](https://wago.tools/db2/Lock) | Build time |
+| Herb and ore skill requirements | `data/sources/Lock.csv` from [wago.tools](https://wago.tools/db2/Lock), WoW Forever client build 1.60.1.71427 | Build time |
 | Which NPCs are not farmable (guards, Argent Dawn, goblin towns) | `data/sources/FactionTemplate.csv`, `Faction.csv` from wago.tools, plus pfQuest's friendly flag | Build time |
 | Zone maps | Wowhead Classic map images | Live in the browser |
 
@@ -93,6 +94,9 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 - Units beyond the item's 24h sales volume per hour are valued at the vendor price. Soulbound items and items without sales are always vendored.
 - Every positive drop chance is kept, however small, with four significant digits. Rare drops such as a 0.01% staff stay in `world.json` and in the target search.
 - Shared loot tables (world drops) are stored once in `world.json` and rolled per source with their expected number of rolls.
+- Mob drop rates and coin blend classic-db with what WoW Forever players counted (forever-db): rate = (corpses that held the item + 20 × classic-db rate) / (corpses looted + 20). The classic-db rate counts as 20 kills, so it dominates for mobs with few recorded kills, and the Forever rate takes over as kills add up. forever-db counts whether a corpse held the item, so a rate is multiplied by the item's average classic-db stack size. Coin per kill blends the same way.
+- An item Forever players never saw from a mob keeps its classic-db rate, unless the recorded kills should have shown it at least once on average. Rare drops therefore stay until the kills say something about them. Containers that open into their contents keep their classic-db rate.
+- Mobs classic-db does not know count once players recorded at least 20 kills, with Forever's rates alone. They only appear in zones that pfQuest covers, because those have a Classic zone map. Mobs pfQuest has no spawns for use forever-db's map spots.
 - A loot group drops at most one row. If explicit chances exceed 100% in total, CMaNGOS shuffles the rows and makes one cumulative roll. We average over all orders: 15% and 100% become 7.5% and 92.5%. Quest items can win that roll but add no value. Zero-chance rows share any remainder, so they get nothing in an overfull group.
 - Instances are not included: pfQuest has no open-world coordinates for them.
 
@@ -135,6 +139,6 @@ bun test
 
 ## License and disclaimer
 
-Skinner Box is licensed under the GNU General Public License v3.0 or later; see [LICENSE](LICENSE). The loot data it generates comes from [cmangos classic-db](https://github.com/cmangos/classic-db), which is also GPL-3.0.
+Skinner Box is licensed under the GNU General Public License v3.0 or later; see [LICENSE](LICENSE). The loot data it generates comes from [cmangos classic-db](https://github.com/cmangos/classic-db), which is also GPL-3.0, and [forever-db](https://github.com/foreverfraddons/forever-db), which is GPL-3.0 with its Drop Tables counts under CC BY-SA 4.0 (see its `LICENSE-DATA.txt`).
 
 Skinner Box is a non-commercial fan project and is not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft and its game content are trademarks and copyrights of Blizzard Entertainment. Use the game data for non-commercial purposes only.

@@ -4,7 +4,7 @@ Static Svelte 5 + TypeScript app (Vite, Bun) that ranks WoW Forever farming zone
 
 ## How data flows
 
-1. `scripts/build-data.ts` turns cmangos classic-db, pfQuest and `data/sources/*.csv` (Blizzard tables from wago.tools) into `public/data/world.json` at build time.
+1. `scripts/build-data.ts` turns cmangos classic-db, pfQuest, forever-db and `data/sources/*.csv` (Blizzard tables from wago.tools, WoW Forever client build) into `public/data/world.json` at build time. `scripts/forever.ts` blends forever-db's kill counts into the classic-db rates.
 2. The browser loads `world.json` once and fetches live prices from tk.gg per auction house.
 3. `src/lib/scoring.ts` and `src/lib/target.ts` combine both. Components only render what these modules return.
 
@@ -23,7 +23,7 @@ Static Svelte 5 + TypeScript app (Vite, Bun) that ranks WoW Forever farming zone
 - Map coordinates are percentages of the zone map image. Images and links come from Wowhead (`src/lib/urls.ts`), with item, NPC and object links on `/forever/`.
 - When a change alters how value is scored, update the "Scoring" section of `README.md` in the same change.
 - Commit only the game data already in `data/sources/`. Everything else is downloaded at build time, because Blizzard content may only be used non-commercially (see `README.md`).
-- The Docker image (`Dockerfile`, `nginx.conf`) builds the data and serves `dist/` with nginx. Keep `gzip_proxied any`: the app usually runs behind a reverse proxy, and `world.json` is about 3 MB uncompressed.
+- The Docker image (`Dockerfile`, `nginx.conf`) builds the data and serves `dist/` with nginx. Keep `gzip_proxied any`: the app usually runs behind a reverse proxy, and `world.json` is about 4 MB uncompressed.
 - Commits follow Conventional Commits with the scopes in use: `app`, `data`, `prices`, `docker`.
 
 ## Verify
