@@ -9,7 +9,7 @@
   import { PriceHistoryLoader } from "./history.svelte";
   import Workspace from "./Workspace.svelte";
   import ZoneMap from "./ZoneMap.svelte";
-  import { KIND_TEXT, describeSource, describeSpawns, formatExpected } from "./format";
+  import { KIND_TEXT, describePlaced, describeSource, describeSpawns, formatExpected } from "./format";
   import { encodeFarmQuery, type FarmView } from "./farmView";
   import type { RankedView } from "./farmView";
   import { isPlainClick, type TargetFarmView } from "./navigation.svelte";
@@ -89,11 +89,12 @@
   const mobDrops = $derived(
     mob ? itemYields(new Map(sourceLoot(mob, world)), world, book.prices, kills).slice(0, SHOWN_DROPS) : [],
   );
+  const mobSkins = $derived(mob?.skin ? itemYields(new Map(mob.skin), world, book.prices, kills) : []);
   const ranks = $derived(new Map((detail?.sources ?? []).slice(0, TOP_SOURCES).map((s, i) => [sourceKey(s.source), i])));
 
   const sessionActions = $derived(forSession(detail?.actionsPerHour ?? rates.mob, sessionMinutes));
   const actionNoun = $derived(
-    [...new Set((detail?.sources ?? []).map((s) => KIND_TEXT[s.source.kind].actions))].join(" or "),
+    [...new Set((detail?.sources ?? []).map((s) => KIND_TEXT[s.farm].actions))].join(" or "),
   );
 
   function follow(e: MouseEvent, go: () => void) {
@@ -225,6 +226,17 @@
             minutes={sessionMinutes}
             target={{ href: (id) => targetHref({ kind: "item", id }), onselect: (id) => ontarget({ kind: "item", id }) }}
           />
+          {#if mob.skin}
+            <h3 class="drops-head">
+              Skins at {formatCount(kills)} kills/hour <span>Per skin <Money copper={value(mob, mob.skin) - value(mob)} /></span>
+            </h3>
+            <LootTable
+              items={mobSkins}
+              icons={book.icons}
+              minutes={sessionMinutes}
+              target={{ href: (id) => targetHref({ kind: "item", id }), onselect: (id) => ontarget({ kind: "item", id }) }}
+            />
+          {/if}
         {/if}
       {/snippet}
       {#snippet map()}
@@ -238,9 +250,9 @@
               <li class:lit={highlight === key} onmouseenter={() => (highlight = key)} onmouseleave={() => (highlight = undefined)}>
                 <span class="swatch" class:node={s.source.kind !== "mob"}><Pin source={s.source} rank={ranks.get(key)} /></span>
                 {#if url}<a href={url} target="_blank" rel="noreferrer">{s.source.name}</a>{:else}<span>{s.source.name}</span>{/if}
-                <span class="meta">{describeSource(s.source)}</span>
+                <span class="meta">{describePlaced(s)}</span>
                 <span class="meta">{describeSpawns(s.source, s.spawns, s.perHour)}</span>
-                <span class="odds">{formatExpected(s.unitsPerAction, KIND_TEXT[s.source.kind].action)}</span>
+                <span class="odds">{formatExpected(s.unitsPerAction, KIND_TEXT[s.farm].action)}</span>
               </li>
             {/each}
           </ul>

@@ -9,6 +9,7 @@ const row = (r: Partial<LootRow> & Pick<LootRow, "entry" | "item">): LootRow => 
 const PELT = 1;
 const WORLD_DROP = 2;
 const FEATHER = 3;
+const LEATHER = 4;
 
 /** Elwynn with a wolf that classic-db and Forever both know, and Zephras Isle with a sprite only Forever has. */
 const sources: Sources = {
@@ -19,10 +20,11 @@ const sources: Sources = {
       item: [],
       gameobject: [],
       fishing: [],
+      skinning: [],
     },
     items: new Map([[PELT, item(10)], [WORLD_DROP, item(20)]]),
     openable: [],
-    creatures: [{ id: 100, name: "Wolf", faction: 1, lootId: 100, money: 10, level: [5, 6], elite: false }],
+    creatures: [{ id: 100, name: "Wolf", faction: 1, lootId: 100, skinId: 0, money: 10, level: [5, 6], elite: false }],
     respawn: new Map([[100, 120]]),
     regular: new Set([100]),
     objects: [],
@@ -125,4 +127,23 @@ test("nodes carry how many appear per hour in the zone their pool names, and an 
   // Both Silverleaf objects share six an hour over twelve spots; Earthroot has no pool, so its spots count as average.
   expect([1, 2, 3].map(zonesOf)).toEqual([[[12, 8, 4]], [[12, 4, 2]], [[12, 2, 1]]]);
   expect(counts).toMatchObject({ nodes: 3, limitedNodes: 1 });
+});
+
+test("a skinnable creature keeps its skins apart from its drops, and the skins' items are described", () => {
+  const { world, counts } = build({
+    ...sources,
+    classic: {
+      ...sources.classic,
+      loot: { ...sources.classic.loot, skinning: [row({ entry: 50, item: LEATHER, chance: 50, max: 3 })] },
+      items: new Map([...sources.classic.items, [LEATHER, item(15)]]),
+      creatures: [{ ...sources.classic.creatures[0], skinId: 50 }],
+    },
+  });
+  const wolf = world.sources.find((s): s is Mob => s.kind === "mob" && s.id === 100)!;
+  // Half the corpses hold one to three: one on average.
+  expect(wolf.skin).toEqual([[LEATHER, 1]]);
+  expect(wolf.loot).toEqual([[PELT, 0.9]]);
+  expect(world.items[LEATHER]).toMatchObject({ vendor: 15 });
+  expect(counts.skinnableMobs).toBe(1);
+  expect(build(sources).world.sources.find((s) => s.id === 100)).not.toHaveProperty("skin");
 });

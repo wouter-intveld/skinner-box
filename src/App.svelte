@@ -22,7 +22,7 @@
   import { market } from "./lib/market.svelte";
   import { Navigation, browserHistory, targetView } from "./lib/navigation.svelte";
   import { KIND_TEXT, formatPercent } from "./lib/format";
-  import { DEFAULT_MARKET, KINDS, LIMITS, skillLimit } from "./lib/prefs";
+  import { DEFAULT_MARKET, KINDS, LIMITS, skillLimit, usesLevels, usesSkill } from "./lib/prefs";
   import { validMarketKey } from "./lib/prices";
   import {
     farmable,
@@ -40,7 +40,7 @@
   import { createSettings } from "./lib/settings.svelte";
   import { itemFarm, itemSources, type Target } from "./lib/target";
   import { viewActions } from "./lib/viewActions";
-  import { sourceKey, type SourceKind, type World } from "./lib/world";
+  import { sourceKey, type FarmKind, type World } from "./lib/world";
 
   const RANKINGS: { mode: IncomeMode; label: string }[] = [
     { mode: "expected", label: "Expected" },
@@ -135,7 +135,7 @@
   const found = $derived(world && itemId !== undefined ? itemSources(world, itemId) : undefined);
   const farm = $derived(found && view?.view === "item" ? itemFarm(found, view.mobs) : undefined);
   // One rate per kind the view farms: an item view shows each kind of source that yields the item.
-  const rateKinds: SourceKind[] = $derived.by(() => {
+  const rateKinds: FarmKind[] = $derived.by(() => {
     if (!view || view.view === "ranked") return filter ? [filter.kind] : [];
     return farm?.kinds ?? ["mob"];
   });
@@ -216,14 +216,15 @@
     {/each}
   </div>
 
-  {#if filter.kind === "mob"}
+  {#if usesLevels(filter.kind)}
     <label>Level
       <input type="number" min={LIMITS.level.min} max={LIMITS.level.max} value={filter.minLevel} aria-label="Minimum level" oninput={(e) => edit({ minLevel: e.currentTarget.valueAsNumber })} onchange={(e) => settle(e.currentTarget, filter.minLevel)} />
       –
       <input type="number" min={LIMITS.level.min} max={LIMITS.level.max} value={filter.maxLevel} aria-label="Maximum level" oninput={(e) => edit({ maxLevel: e.currentTarget.valueAsNumber })} onchange={(e) => settle(e.currentTarget, filter.maxLevel)} />
     </label>
     <label class="check"><input type="checkbox" checked={filter.elites} onchange={(e) => edit({ elites: e.currentTarget.checked })} /> Elites</label>
-  {:else}
+  {/if}
+  {#if usesSkill(filter.kind)}
     {@const limit = skillLimit(filter.kind)}
     <label>{KIND_TEXT[filter.kind].skill}
       <input type="number" min={limit.min} max={limit.max} step={limit.step} value={filter.skill} oninput={(e) => edit({ skill: e.currentTarget.valueAsNumber })} onchange={(e) => settle(e.currentTarget, filter.skill)} />
@@ -559,6 +560,7 @@
   }
   .tabs {
     display: flex;
+    flex-wrap: wrap;
     background: var(--bg);
     border-radius: 9px;
     padding: 3px;

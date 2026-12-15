@@ -1,8 +1,10 @@
 import { KINDS } from "./prefs";
-import { availability, fishingSkill, placements, respawnsPerHour, type Placement, type Rates } from "./scoring";
-import type { Source, SourceKind, World, Zone } from "./world";
+import { availability, fishingSkill, placements, respawnsPerHour, withSkins, type Placement, type Rates } from "./scoring";
+import { skinsOf, type FarmKind, type Source, type World, type Zone } from "./world";
 
 export interface TargetSource extends Placement {
+  /** How it is farmed for the target: skinning for a mob whose skins yield the item, else its own kind. */
+  farm: FarmKind;
   /** Expected number of the target item per kill, gather, cast or pool. */
   unitsPerAction: number;
 }
@@ -32,15 +34,16 @@ export function mobZones(world: World, mobId: number, rates: Rates): TargetZone[
       const zone = zoneById.get(id);
       if (!zone) return [];
       const kills = Math.min(rates.mob, availability({ source: mob, spawns }));
-      const sources = [{ source: mob, spawns, catches: 1, unitsPerAction: 1 }];
+      const sources: TargetSource[] = [{ source: mob, farm: "mob", spawns, catches: 1, unitsPerAction: 1 }];
       return [{ zone, spawns, actionsPerHour: kills, perHour: kills, sources, respawnLimited: kills < rates.mob }];
     })
     .sort((a, b) => b.spawns - a.spawns);
 }
 
-/** A source with the expected number of the item per kill, gather, catch or pool, before the fishing skill applies. */
+/** A source with the expected number of the item per kill, gather, catch or pool, before the fishing skill applies. Skins add to a mob's drops. */
 export interface ItemSource {
   source: Source;
+  farm: FarmKind;
   units: number;
 }
 
@@ -59,8 +62,9 @@ export function itemSources(world: World, item: number): ItemSource[] {
   }
   const found: ItemSource[] = [];
   for (const source of world.sources) {
-    const units = expectedCount(source, item, tables);
-    if (units > 0) found.push({ source, units });
+    const skins = skinsOf(source).find(([id]) => id === item)?.[1] ?? 0;
+    const units = expectedCount(source, item, tables) + skins;
+    if (units > 0) found.push({ source, farm: skins > 0 ? "skin" : source.kind, units });
   }
   return found;
 }
@@ -68,20 +72,24 @@ export function itemSources(world: World, item: number): ItemSource[] {
 /** The part of an item's sources its farm counts, which also decides the controls the farm needs. */
 export interface ItemFarm {
   sources: ItemSource[];
-  /** Kinds among `sources`, each farmed at its own rate. */
-  kinds: SourceKind[];
+  /** Kinds of farm among `sources`, each at its own rate. */
+  kinds: FarmKind[];
   /** Whether including mobs is a choice, because something else yields the item too. */
   mobsOptional: boolean;
 }
 
-/** Mobs count when asked for or when nothing else yields the item, and those without a regular spawn only for an item nothing else yields. */
+/**
+ * Mobs that only drop the item count when asked for or when nothing else yields it; mobs skinned for it always count, as
+ * gathering does. Those without a regular spawn count only for an item nothing else yields.
+ */
 export function itemFarm(found: ItemSource[], includeMobs: boolean): ItemFarm {
   const mobsOptional = found.some(({ source }) => source.kind !== "mob");
   const onlyUnranked = found.every(({ source }) => source.kind === "mob" && source.unranked);
   const sources = found.filter(
-    ({ source }) => source.kind !== "mob" || ((includeMobs || !mobsOptional) && (onlyUnranked || !source.unranked)),
+    ({ source, farm }) =>
+      source.kind !== "mob" || ((farm === "skin" || includeMobs || !mobsOptional) && (onlyUnranked || !source.unranked)),
   );
-  return { sources, kinds: KINDS.filter((kind) => sources.some((s) => s.source.kind === kind)), mobsOptional };
+  return { sources, kinds: KINDS.filter((kind) => sources.some((s) => s.farm === kind)), mobsOptional };
 }
 
 /**
@@ -108,18 +116,21 @@ export function targetZones(
   rates: Rates,
   fishing: number,
 ): TargetZone[] {
-  const units = new Map(farmed.map((s) => [s.source, s.units]));
-  const byZone = placements(world, units.keys(), fishing);
+  const bySource = new Map(farmed.map((s) => [s.source, s]));
+  const byZone = placements(world, bySource.keys(), fishing);
 
   const results: TargetZone[] = [];
   for (const zone of world.zones) {
     const placed = byZone.get(zone.id);
     if (!placed) continue;
-    const sources: TargetSource[] = placed.map((p) => ({ ...p, unitsPerAction: p.catches * units.get(p.source)! }));
+    const sources = placed.map((p): TargetSource => {
+      const { farm, units } = bySource.get(p.source)!;
+      return { ...(farm === "skin" ? withSkins(p) : p), farm, unitsPerAction: p.catches * units };
+    });
     const spawns = sources.reduce((sum, s) => sum + s.spawns, 0);
     // Sources of one kind weigh by how often they respawn; kinds share the hour by their number of spawns.
-    const kinds = [...new Set(sources.map((s) => s.source.kind))].map((kind) => {
-      const same = sources.filter((s) => s.source.kind === kind);
+    const kinds = [...new Set(sources.map((s) => s.farm))].map((kind) => {
+      const same = sources.filter((s) => s.farm === kind);
       const actions = Math.min(rates[kind], respawnsPerHour(same) ?? Infinity);
       const available = same.reduce((sum, s) => sum + availability(s), 0);
       return {

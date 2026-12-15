@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, DEFAULT_TARGET_MOBS, DEFAULT_TARGET_SORT, SORTS, isId, parseSettings } from "./prefs";
+import { DEFAULT_SETTINGS, DEFAULT_TARGET_MOBS, DEFAULT_TARGET_SORT, SORTS, isId, parseSettings, usesLevels, usesSkill } from "./prefs";
 import type { IncomeMode, Settings } from "./scoring";
 import type { TargetSort } from "./target";
 import type { World } from "./world";
@@ -59,17 +59,18 @@ function parseRanked(params: URLSearchParams): { filter: FarmFilter; invalid: bo
     elites: optional(params.get("elites"), flag),
   };
   const parsed = parseSettings(raw);
-  const mobs = parsed.kind === "mob";
-  const relevant = mobs ? ["minLevel", "maxLevel", "elites"] : ["skill"];
+  const levels = usesLevels(parsed.kind);
+  const skilled = usesSkill(parsed.kind);
+  const relevant = [...(levels ? ["minLevel", "maxLevel", "elites"] : []), ...(skilled ? ["skill"] : [])];
   const changed = (key: string) => raw[key] !== undefined && raw[key] !== parsed[key as keyof Settings];
   const d = DEFAULT_SETTINGS;
   return {
     filter: {
       kind: parsed.kind,
-      minLevel: mobs ? parsed.minLevel : d.minLevel,
-      maxLevel: mobs ? parsed.maxLevel : d.maxLevel,
-      skill: mobs ? d.skill : parsed.skill,
-      elites: mobs ? parsed.elites : d.elites,
+      minLevel: levels ? parsed.minLevel : d.minLevel,
+      maxLevel: levels ? parsed.maxLevel : d.maxLevel,
+      skill: skilled ? parsed.skill : d.skill,
+      elites: levels ? parsed.elites : d.elites,
     },
     invalid: raw.kind !== undefined && raw.kind !== parsed.kind || relevant.some(changed),
   };
@@ -125,11 +126,12 @@ export function encodeFarmQuery(view: FarmView): string {
     case "ranked": {
       const { kind, minLevel, maxLevel, skill, elites } = view.filter;
       query.set("kind", kind);
-      if (kind === "mob") {
+      if (usesLevels(kind)) {
         query.set("min", String(minLevel));
         query.set("max", String(maxLevel));
-        query.set("elites", elites ? "1" : "0");
-      } else query.set("skill", String(skill));
+      }
+      if (usesSkill(kind)) query.set("skill", String(skill));
+      if (usesLevels(kind)) query.set("elites", elites ? "1" : "0");
       if (view.rank) query.set("rank", view.rank);
       break;
     }

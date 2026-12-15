@@ -10,10 +10,10 @@ import {
   type FarmView,
   type RankedView,
 } from "./farmView";
-import { KINDS, LIMITS, parseSettings, skillLimit, type Prefs } from "./prefs";
+import { KINDS, LIMITS, parseSettings, skillLimit, usesLevels, usesSkill, type Prefs } from "./prefs";
 import { farmable } from "./scoring";
 import type { Target } from "./target";
-import type { Mob, SourceKind, World } from "./world";
+import type { FarmKind, Mob, World } from "./world";
 
 export type TargetFarmView = Exclude<FarmView, { view: "ranked" }>;
 
@@ -65,8 +65,8 @@ export function targetView(target: Target, prefs: Pick<Prefs, "targetSort" | "ta
     : { view: "mob", id: target.id, zone: null };
 }
 
-/** Filters moved to another kind. Fishing skill can exceed what herbalism and mining reach, so it is clamped. */
-export const forKind = <F extends FarmFilter>(filter: F, kind: SourceKind): F =>
+/** Filters moved to another kind. Fishing and skinning skill can exceed what other skills reach, so it is clamped. */
+export const forKind = <F extends FarmFilter>(filter: F, kind: FarmKind): F =>
   ({ ...filter, kind, skill: Math.min(filter.skill, skillLimit(kind).max) });
 
 export const savedView = (prefs: Prefs): FarmView => (prefs.target ? targetView(prefs.target, prefs) : rankedView(prefs.settings));
@@ -76,10 +76,13 @@ export const savedView = (prefs: Prefs): FarmView => (prefs.target ? targetView(
  * uses carry over, and so does the ranking; the rest come from saved preferences, because a link leaves the fields
  * of other kinds at their defaults.
  */
-export function withKind(view: RankedView, kind: SourceKind, prefs: Prefs): RankedView {
+export function withKind(view: RankedView, kind: FarmKind, prefs: Prefs): RankedView {
   const f = view.filter;
   if (f.kind === kind) return view;
-  const current = f.kind === "mob" ? { minLevel: f.minLevel, maxLevel: f.maxLevel, elites: f.elites } : { skill: f.skill };
+  const current = {
+    ...(usesLevels(f.kind) && { minLevel: f.minLevel, maxLevel: f.maxLevel, elites: f.elites }),
+    ...(usesSkill(f.kind) && { skill: f.skill }),
+  };
   const filter = forKind({ ...rankedView(prefs.settings).filter, ...current }, kind);
   return withRank({ view: "ranked", filter, zone: null }, rankMode(view));
 }
@@ -90,8 +93,9 @@ export function withKind(view: RankedView, kind: SourceKind, prefs: Prefs): Rank
  */
 export function zoneView(from: RankedView, zone: number, world: World, prefs: Prefs): RankedView | undefined {
   const ranks = (view: RankedView) => farmable(world, view.filter).has(zone);
-  const mobs = world.sources.filter((s): s is Mob => s.kind === "mob" && !s.unranked && s.zones.some(([id]) => id === zone));
+  const here = world.sources.filter((s): s is Mob => s.kind === "mob" && !s.unranked && s.zones.some(([id]) => id === zone));
   const widened = (view: RankedView): RankedView | undefined => {
+    const mobs = view.filter.kind === "skin" ? here.filter((m) => m.skin) : here;
     if (!mobs.length) return undefined;
     const filter = editFilter(view.filter, {
       minLevel: Math.max(LIMITS.level.min, Math.min(...mobs.map((m) => m.level[0]))),
@@ -103,7 +107,7 @@ export function zoneView(from: RankedView, zone: number, world: World, prefs: Pr
   const kinds = [from.filter.kind, ...KINDS.filter((k) => k !== from.filter.kind)];
   const candidates = [
     withKind(from, kinds[0], prefs),
-    ...(from.filter.kind === "mob" ? [widened(from)] : []),
+    ...(usesLevels(from.filter.kind) ? [widened(from)] : []),
     ...kinds.slice(1).map((kind) => withKind(from, kind, prefs)),
     widened(withKind(from, "mob", prefs)),
   ];

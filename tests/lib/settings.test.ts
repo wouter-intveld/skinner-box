@@ -172,7 +172,7 @@ test("an edit that does not fit the latest saved range writes nothing, though it
 
 test("an edit that fits the latest saved range changes only the edited field", () => {
   const before = JSON.parse(savedElsewhere(
-    { kind: "herb", minLevel: 50, maxLevel: 60, skill: 225, elites: true, rates: { mob: 100, herb: 100, ore: 100, fish: 240, pool: 20 } },
+    { kind: "herb", minLevel: 50, maxLevel: 60, skill: 225, elites: true, rates: { mob: 100, skin: 60, herb: 100, ore: 100, fish: 240, pool: 20 } },
     { marketKey: "eu-2-999", sessionMinutes: 30 },
   ));
 
@@ -304,13 +304,13 @@ test("an out-of-range saved skill falls back to its default before the kind chan
 });
 
 test("a rate edit saves only that kind's rate and keeps the rates another tab saved", () => {
-  const before = JSON.parse(savedElsewhere({ ...parsePrefs(SEED).settings, rates: { mob: 75, herb: 90, ore: 75, fish: 240, pool: 20 } }));
+  const before = JSON.parse(savedElsewhere({ ...parsePrefs(SEED).settings, rates: { mob: 75, skin: 60, herb: 90, ore: 75, fish: 240, pool: 20 } }));
 
   tab.setRate("fish", 300);
 
   expect(writes).toHaveLength(1);
   expect(JSON.parse(writes[0]).settings.rates).toEqual({ ...before.settings.rates, fish: 300 });
-  expect(tab.live.rates).toEqual({ mob: 75, herb: 75, ore: 75, fish: 300, pool: 20 });
+  expect(tab.live.rates).toEqual({ mob: 75, skin: 60, herb: 75, ore: 75, fish: 300, pool: 20 });
 });
 
 test("a target saves itself, Back to zones clears it, and a zone from the search leaves it", () => {

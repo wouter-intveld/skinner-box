@@ -337,4 +337,10 @@ test("filter edits apply only when valid, and a kind switch keeps what the new k
   const lured = withKind({ ...fishing, filter: { ...fishing.filter, skill: 375 } }, "pool", prefs);
   expect(encodeFarmQuery(lured)).toBe("?kind=pool&skill=375");
   expect(encodeFarmQuery(withKind(lured, "herb", prefs))).toBe("?kind=herb&skill=300");
+
+  // Skinning keeps the levels of mobs and the skill of a gathering kind, and gives each back.
+  const skinning = withKind(linked, "skin", prefs);
+  expect(encodeFarmQuery(skinning)).toBe("?kind=skin&min=30&max=40&skill=150&elites=0");
+  expect(encodeFarmQuery(withKind({ ...skinning, filter: { ...skinning.filter, skill: 315 } }, "ore", prefs))).toBe("?kind=ore&skill=300");
+  expect(encodeFarmQuery(withKind(skinning, "mob", prefs))).toBe("?kind=mob&min=30&max=40&elites=0");
 });

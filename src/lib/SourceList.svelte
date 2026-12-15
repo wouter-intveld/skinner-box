@@ -4,7 +4,7 @@
   import Pin from "./Pin.svelte";
   import type { SourceShare } from "./scoring";
   import { sourceUrl } from "./urls";
-  import { describeSource, describeSpawns, formatPercent } from "./format";
+  import { describePlaced, describeSpawns, formatPercent } from "./format";
   import { isPlainClick } from "./navigation.svelte";
   import { sourceKey } from "./world";
 
@@ -54,7 +54,7 @@
           {/if}
         </span>
         <span class="meta">
-          {describeSource(s.source)} · {describeSpawns(s.source, s.spawns, s.perHour)}{s.source.kind === "fish" ? ` · ${formatPercent(s.catches)} catch` : ""}
+          {describePlaced(s)} · {describeSpawns(s.source, s.spawns, s.perHour)}{s.source.kind === "fish" ? ` · ${formatPercent(s.catches)} catch` : ""}
         </span>
       </span>
       <Money copper={s.copperPerAction} />

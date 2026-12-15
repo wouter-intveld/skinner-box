@@ -1,4 +1,4 @@
-import type { Item, Loot, LootYield, Source, SourceKind, World, Zone } from "./world";
+import { skinsOf, type FarmKind, type Item, type Loot, type LootYield, type Mob, type Source, type World, type Zone } from "./world";
 
 export interface MarketPrice {
   ask: number;
@@ -8,7 +8,7 @@ export interface MarketPrice {
 }
 
 export interface Filter {
-  kind: SourceKind;
+  kind: FarmKind;
   minLevel: number;
   maxLevel: number;
   skill: number;
@@ -16,7 +16,7 @@ export interface Filter {
 }
 
 /** Kills, nodes, casts or pools per hour, per kind of farm. */
-export type Rates = Record<SourceKind, number>;
+export type Rates = Record<FarmKind, number>;
 
 export interface Settings extends Filter {
   rates: Rates;
@@ -40,6 +40,8 @@ export interface Placement {
   perHour?: number;
   /** Share of casts that catch something at the fishing skill; 1 for anything but open water. */
   catches: number;
+  /** What skinning each kill adds to the source's own loot; only set where its mobs are farmed for skins too. */
+  skin?: Loot;
 }
 
 export interface SourceShare extends Placement {
@@ -78,8 +80,8 @@ export interface ZoneResult {
   yield: ZoneYield;
 }
 
-/** Value of one kill or gather, in copper. */
-export type SourceValuer = (source: Source) => number;
+/** Value of one kill or gather, in copper, with what skinning adds when that is given. */
+export type SourceValuer = (source: Source, skin?: Loot) => number;
 
 export const AH_CUT = 0.05;
 
@@ -93,6 +95,15 @@ const FREQUENT_UNITS_PER_HOUR = 1 - 1e-12;
 export function catchChance(skill: number, areaSkill: number): number {
   return skill < areaSkill ? 0 : Math.min(1, (skill - areaSkill + 5) / 100);
 }
+
+/** Skinning skill a mob needs at its highest level, by the Classic rule. */
+export function skinningSkill({ level: [, level] }: Pick<Mob, "level">): number {
+  if (level <= 10) return 1;
+  return level <= 20 ? (level - 10) * 10 : level * 5;
+}
+
+/** The same spawns, farmed for their skins too. */
+export const withSkins = (placement: Placement): Placement => ({ ...placement, skin: skinsOf(placement.source) });
 
 /** Fishing skill a source needs in a zone: open water names its own and pools use the zone's. Undefined for the rest. */
 export function fishingSkill(source: Source, zone: Zone): number | undefined {
@@ -118,11 +129,16 @@ export function placements(world: World, sources: Iterable<Source>, fishing: num
 }
 
 /** What the filter lets you farm, per zone id. */
-export const farmable = (world: World, filter: Filter): Map<number, Placement[]> =>
-  placements(world, world.sources.filter((s) => eligible(s, filter)), filter.skill);
+export function farmable(world: World, filter: Filter): Map<number, Placement[]> {
+  const placed = placements(world, world.sources.filter((s) => eligible(s, filter)), filter.skill);
+  return filter.kind === "skin" ? new Map([...placed].map(([zone, list]) => [zone, list.map(withSkins)])) : placed;
+}
 
 /** Fishing skill is left to `placements`, since pools need that of the zone they spawn in. */
 function eligible(source: Source, f: Filter): boolean {
+  if (f.kind === "skin") {
+    return source.kind === "mob" && source.skin !== undefined && skinningSkill(source) <= f.skill && eligible(source, { ...f, kind: "mob" });
+  }
   if (source.kind !== f.kind) return false;
   if (source.kind === "fish" || source.kind === "pool") return true;
   if (source.kind !== "mob") return source.skill <= f.skill;
@@ -172,8 +188,8 @@ export function sourceValuer(world: World, prices: Map<number, MarketPrice>): So
     if (!tables.has(table)) tables.set(table, lootValue(world.lootTables[table]));
     return tables.get(table)!;
   };
-  return (source: Source) =>
-    lootValue(source) + source.refs.reduce((sum, [table, rolls]) => sum + rolls * tableValue(table), 0);
+  return (source, skin = []) =>
+    lootValue(source) + lootValue({ coin: 0, loot: skin }) + source.refs.reduce((sum, [table, rolls]) => sum + rolls * tableValue(table), 0);
 }
 
 type Spots = Omit<Placement, "catches">;
@@ -191,7 +207,7 @@ export const respawnsPerHour = (sources: Spots[]): number | undefined =>
 
 /** Keep the chosen fishing area first on the map and list. Rank other sources by uncapped value per action. */
 export function sourceShares(sources: Placement[], value: SourceValuer): SourceShare[] {
-  const shares = sources.map((s) => ({ ...s, copperPerAction: s.catches * value(s.source) }));
+  const shares = sources.map((s) => ({ ...s, copperPerAction: s.catches * value(s.source, s.skin) }));
   const chosen = shares[0]?.source.kind === "fish" ? shares.shift() : undefined;
   shares.sort((a, b) => b.copperPerAction - a.copperPerAction);
   if (chosen) shares.unshift(chosen);
@@ -226,7 +242,7 @@ export function zoneYields(world: World, filter: Filter): ZoneYield[] {
       const { source } = s;
       const share = availability(s) / available;
       coin += share * coinOf(source, world);
-      for (const [id, count] of source.loot) units.set(id, (units.get(id) ?? 0) + share * count);
+      for (const [id, count] of [...source.loot, ...(s.skin ?? [])]) units.set(id, (units.get(id) ?? 0) + share * count);
       for (const [table, rolls] of source.refs) tableRolls.set(table, (tableRolls.get(table) ?? 0) + share * rolls);
     }
     for (const [table, rolls] of tableRolls) {

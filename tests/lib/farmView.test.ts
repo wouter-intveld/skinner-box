@@ -41,6 +41,7 @@ const canonical: [string, FarmView][] = [
   ["?item=5&sort=spawns&mobs=0", { view: "item", id: 5, sort: "spawns", mobs: false, zone: null }],
   ["?mob=5", { view: "mob", id: 5, zone: null }],
   [`${DEFAULT_RANKED}&rank=frequent`, { view: "ranked", filter: { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false }, zone: null, rank: "frequent" }],
+  ["?kind=skin&min=30&max=40&skill=315&elites=1", { view: "ranked", filter: { kind: "skin", minLevel: 30, maxLevel: 40, skill: 315, elites: true }, zone: null }],
   ["?kind=herb&skill=300&rank=frequent&zone=618", { view: "ranked", filter: { kind: "herb", minLevel: 50, maxLevel: 60, skill: 300, elites: false }, zone: 618, rank: "frequent" }],
 ];
 
@@ -230,4 +231,12 @@ test("a pin outside the eligible rows is dropped with a notice, an eligible pin 
   expect(resolveFarmView(pinned, world, [])).toEqual({ view: { view: "mob", id: 7443, zone: null }, notices: ["unavailable-zone"] });
   const auto = view("?mob=7443");
   expect(resolveFarmView(auto, world, [])).toEqual({ view: auto, notices: [] });
+});
+
+test("a skinning link needs both its levels and a skill skinning can reach", () => {
+  expect(parseFarmQuery("?kind=skin&min=50&max=60&skill=320&elites=0")).toEqual({
+    view: view("?kind=skin&min=50&max=60&skill=300&elites=0"),
+    notices: ["invalid-filter"],
+  });
+  expect(parseFarmQuery("?kind=skin&min=60&max=50&skill=300&elites=0")?.notices).toEqual(["invalid-filter"]);
 });

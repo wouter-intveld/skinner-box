@@ -12,7 +12,7 @@ test("starts from defaults without saved data", () => {
       maxLevel: 60,
       skill: 300,
       elites: false,
-      rates: { mob: 60, herb: 60, ore: 60, fish: 240, pool: 20 },
+      rates: { mob: 60, skin: 60, herb: 60, ore: 60, fish: 240, pool: 20 },
     },
     marketKey: DEFAULT_MARKET,
     target: null,
@@ -34,7 +34,7 @@ test("valid saved preferences survive a save and load round trip", () => {
       maxLevel: 20,
       skill: 175,
       elites: true,
-      rates: { mob: 120, herb: 100, ore: 60, fish: 300, pool: 25 },
+      rates: { mob: 120, skin: 90, herb: 100, ore: 60, fish: 300, pool: 25 },
     },
     marketKey: "all-eu-1",
     target: { kind: "mob", id: 1234 },
@@ -63,7 +63,7 @@ test("fishing skill may exceed what herbalism and mining reach", () => {
 });
 
 test("the single rate saved before rates per kind carries over to mobs, herbs and ore only", () => {
-  expect(withSettings({ actionsPerHour: 120 }).rates).toEqual({ mob: 120, herb: 120, ore: 120, fish: 240, pool: 20 });
+  expect(withSettings({ actionsPerHour: 120 }).rates).toEqual({ mob: 120, skin: 60, herb: 120, ore: 120, fish: 240, pool: 20 });
   expect(withSettings({ actionsPerHour: 120, rates: { mob: 75 } }).rates).toMatchObject({ mob: 75, herb: 120 });
 });
 
@@ -122,4 +122,10 @@ test("replaces invalid fields with defaults and keeps the valid ones", () => {
   };
   expect(parsePrefs(JSON.stringify(saved))).toEqual({ ...defaults, settings: { ...defaults.settings, maxLevel: 58 } });
   expect(parsePrefs('{"settings": [], "marketKey": "eu-2-110"}')).toEqual({ ...defaults, marketKey: "eu-2-110" });
+});
+
+test("skinning skill reaches what level 63 mobs need, which herbalism cannot", () => {
+  expect(withSettings({ kind: "skin", skill: 315 }).skill).toBe(315);
+  expect(withSettings({ kind: "skin", skill: 320 }).skill).toBe(defaults.settings.skill);
+  expect(withSettings({ kind: "herb", skill: 315 }).skill).toBe(defaults.settings.skill);
 });

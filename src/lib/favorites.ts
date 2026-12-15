@@ -1,15 +1,17 @@
 import { encodeFarmQuery, parseFarmQuery, resolveFarmView, type FarmView } from "./farmView";
 import { KIND_TEXT } from "./format";
+import { usesLevels, usesSkill } from "./prefs";
 import type { World } from "./world";
 
 /** The localStorage key of saved farms, kept apart from the `settings` preferences. */
 export const FAVORITES_KEY = "farmFavorites";
 /**
- * Version 2 lists may hold frequent rankings (`rank=frequent`), which a version 1 app cannot show. Version 1 lists
- * read as they are and are only rewritten as version 2 by an explicit save or removal.
+ * Each version added farms an older app would drop from the list: version 2 frequent rankings (`rank=frequent`) and
+ * version 3 skinning (`kind=skin`). Older lists read as they are and are only rewritten as version 3 by an explicit
+ * save or removal.
  */
-const VERSION = 2;
-const READABLE = new Set<unknown>([1, VERSION]);
+const VERSION = 3;
+const READABLE = new Set<unknown>([1, 2, VERSION]);
 
 /** Unlike a shared link, a favorite remembers the zone on screen even when the view follows the top result. */
 export function favoriteQuery(view: FarmView, displayedZone: number | null): string {
@@ -71,9 +73,13 @@ export function describeFavorite(query: string, world: World): FavoriteEntry {
   switch (view.view) {
     case "ranked": {
       const f = view.filter;
-      const rank = view.rank ? " · Frequent items + coin" : "";
-      if (f.kind === "mob") return { ...entry, title: "Mobs", detail: `Levels ${f.minLevel}–${f.maxLevel} · ${f.elites ? "with" : "no"} elites${rank}` };
-      return { ...entry, title: KIND_TEXT[f.kind].label, detail: `${KIND_TEXT[f.kind].skill} ${f.skill}${rank}` };
+      const { label, skill } = KIND_TEXT[f.kind];
+      const detail = [
+        ...(usesLevels(f.kind) ? [`Levels ${f.minLevel}–${f.maxLevel}`, `${f.elites ? "with" : "no"} elites`] : []),
+        ...(usesSkill(f.kind) ? [`${skill} ${f.skill}`] : []),
+        ...(view.rank ? ["Frequent items + coin"] : []),
+      ];
+      return { ...entry, title: label, detail: detail.join(" · ") };
     }
     case "item":
       return {

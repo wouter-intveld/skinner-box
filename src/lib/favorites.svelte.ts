@@ -32,8 +32,8 @@ export function browserFavorites(win: StorageWindow = window): FavoritesStore {
 /**
  * The farms saved in this browser. Only an explicit save or removal writes. Changes storage has not accepted yet
  * stay pending, one intent per query, and are replayed on whatever storage holds now, so a later write keeps
- * other tabs' changes. A pending change is dropped as soon as storage already reflects it, so a version 1 list is never
- * rewritten as version 2 unless a save or removal still has something to change.
+ * other tabs' changes. A pending change is dropped as soon as storage already reflects it, so an older list is never
+ * rewritten as version 3 unless a save or removal still has something to change.
  */
 export class FavoriteList {
   views: string[] = $state.raw([]);
@@ -41,7 +41,7 @@ export class FavoriteList {
   readonly #store: FavoritesStore;
   /** Query to saved (true) or removed (false), in the order of each query's last intent. */
   #pending = new Map<string, boolean>();
-  /** The last readable list (version 1 or 2) from storage, shown while storage cannot be read or holds a newer version. */
+  /** The last readable list from storage, shown while storage cannot be read or holds a newer version. */
   #stored: string[] = [];
 
   constructor(store: FavoritesStore) {

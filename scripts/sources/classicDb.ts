@@ -20,7 +20,7 @@ const RESISTANCES = ["holy_res", "fire_res", "nature_res", "frost_res", "shadow_
 const STATS = Array.from({ length: 10 }, (_, i) => [`stat_type${i + 1}`, `stat_value${i + 1}`]);
 
 const LOOT_COLUMNS = ["entry", "item", "ChanceOrQuestChance", "groupid", "mincountOrRef", "maxcount", "condition_id"] as const;
-const CREATURE_COLUMNS = ["Entry", "Faction", "LootId", "MinLootGold", "MaxLootGold", "Name", "MinLevel", "MaxLevel", "Rank"] as const;
+const CREATURE_COLUMNS = ["Entry", "Faction", "LootId", "SkinningLootId", "MinLootGold", "MaxLootGold", "Name", "MinLevel", "MaxLevel", "Rank"] as const;
 const OBJECT_COLUMNS = ["entry", "type", "name", "data0", "data1", "data2", "data3"] as const;
 const ITEM_COLUMNS = [
   ...["entry", "Flags", "lockid", "minMoneyLoot", "maxMoneyLoot", "name", "Quality", "SellPrice", "bonding", "maxcount"],
@@ -28,13 +28,15 @@ const ITEM_COLUMNS = [
   ...["dmg_type1", "delay", "MaxDurability", "ContainerSlots", "RandomProperty", "description", ...RESISTANCES, ...STATS.flat()],
 ];
 
-const LOOT_TABLES = ["creature", "reference", "item", "gameobject", "fishing"] as const;
+const LOOT_TABLES = ["creature", "reference", "item", "gameobject", "fishing", "skinning"] as const;
 
 export interface Creature {
   id: number;
   name: string;
   faction: number;
   lootId: number;
+  /** Its entry in the skinning table; 0 when it cannot be skinned. */
+  skinId: number;
   /** Average coin per kill. */
   money: number;
   level: [min: number, max: number];
@@ -181,6 +183,7 @@ export function parseClassicDb(sql: string): ClassicDb {
       name: String(t.Name),
       faction: Number(t.Faction),
       lootId: Number(t.LootId),
+      skinId: Number(t.SkinningLootId),
       money: (Number(t.MinLootGold) + Number(t.MaxLootGold)) / 2,
       level: [Number(t.MinLevel), Number(t.MaxLevel)],
       elite: Number(t.Rank) > 0,

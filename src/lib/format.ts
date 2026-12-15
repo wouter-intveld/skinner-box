@@ -1,9 +1,11 @@
+import { skinningSkill, type Placement } from "./scoring";
 import { formatCount } from "./session";
-import type { Source, SourceKind } from "./world";
+import type { FarmKind, Source } from "./world";
 
 /** How each kind of farm reads: its tab, its sources, one action, the rate unit and the skill it needs. */
-export const KIND_TEXT: Record<SourceKind, { label: string; sources: string; action: string; actions: string; rate: string; skill?: string }> = {
+export const KIND_TEXT: Record<FarmKind, { label: string; sources: string; action: string; actions: string; rate: string; skill?: string }> = {
   mob: { label: "Mobs", sources: "Mobs", action: "kill", actions: "kills", rate: "kills" },
+  skin: { label: "Skinning", sources: "Skinnable mobs", action: "kill", actions: "kills", rate: "skinned kills", skill: "Skinning" },
   herb: { label: "Herbs", sources: "Nodes", action: "node", actions: "nodes", rate: "herb nodes", skill: "Herbalism" },
   ore: { label: "Ore", sources: "Nodes", action: "node", actions: "nodes", rate: "ore nodes", skill: "Mining" },
   fish: { label: "Fishing", sources: "Fishing areas", action: "cast", actions: "casts", rate: "casts", skill: "Fishing" },
@@ -32,6 +34,10 @@ export function describeSource(source: Source): string {
   const [min, max] = source.level;
   return `lvl ${min}${max !== min ? `–${max}` : ""}${source.elite ? " elite" : ""}`;
 }
+
+/** A source where it is farmed, with the skinning skill it needs when its skins count too. */
+export const describePlaced = ({ source, skin }: Pick<Placement, "source" | "skin">): string =>
+  source.kind === "mob" && skin ? `${describeSource(source)} · skinned (skill ${skinningSkill(source)})` : describeSource(source);
 
 /** Open water has no spawn points: an area is fished from anywhere along it. Few of a node's spots are up at once, so nodes add how many appear. */
 export function describeSpawns(source: Source, spawns: number, perHour?: number): string {

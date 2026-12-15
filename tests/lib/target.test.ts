@@ -35,7 +35,7 @@ const world: World = {
   ],
 };
 
-const ONE_PER_HOUR: Rates = { mob: 1, herb: 1, ore: 1, fish: 1, pool: 1 };
+const ONE_PER_HOUR: Rates = { mob: 1, skin: 1, herb: 1, ore: 1, fish: 1, pool: 1 };
 const FISHING = 300;
 const farmed = (w: World, item: number, mobs = true) => itemFarm(itemSources(w, item), mobs).sources;
 
@@ -164,4 +164,30 @@ test("the rates and the mob choice of an item farm follow the sources it counts"
   expect(controls([summoned], false)).toEqual({ kinds: ["mob"], mobsOptional: false });
   // A mob that is not counted needs no rate.
   expect(controls([summoned, herb], true)).toEqual({ kinds: ["herb"], mobsOptional: true });
+});
+
+test("a mob whose skins yield the item is farmed by skinning, at the skinning rate", () => {
+  const LEATHER = 400;
+  const skinned = { ...mob(5, [[2, 6]], [[LEATHER, 0.1]]), skin: [[LEATHER, 1.5]] } as Source;
+  const w: World = { ...world, items: { ...world.items, [LEATHER]: {} as Item }, sources: [skinned] };
+  const found = itemSources(w, LEATHER);
+  expect(found.map(({ farm, units }) => [farm, units])).toEqual([["skin", expect.closeTo(1.6, 6)]]);
+  expect(itemFarm(found, false).kinds).toEqual(["skin"]);
+  const [lucky] = targetZones(w, found, "rate", { ...ONE_PER_HOUR, skin: 20 }, FISHING);
+  expect(lucky.perHour).toBeCloseTo(32);
+  expect(lucky.sources[0]).toMatchObject({ farm: "skin", skin: [[LEATHER, 1.5]] });
+  // The same mob farmed for an item it only drops counts as a mob.
+  expect(itemSources({ ...w, items: { ...w.items, 200: {} as Item }, sources: [{ ...skinned, loot: [[200, 1]] } as Source] }, 200)[0].farm).toBe("mob");
+});
+
+test("skinned mobs count without asking even when pools yield the item, unlike mobs that only drop it", () => {
+  const skin: Source["loot"] = [[ITEM, 1]];
+  const skinned = { ...mob(5, [[2, 6]], []), skin } as Source;
+  const summoned = { ...mob(6, [[2, 1]], []), skin, unranked: true } as Source;
+  const pool: Source = { kind: "pool", id: 7, name: "wreckage", catches: 3, coin: 0, zones: [[1, 2]], loot: [[ITEM, 0.1]], refs: [] };
+  const found = itemSources({ ...world, sources: [skinned, summoned, mob(1, [[1, 4]], [[ITEM, 0.1]]), pool] }, ITEM);
+  const ids = (mobs: boolean) => itemFarm(found, mobs).sources.map((s) => s.source.id);
+  expect(ids(false)).toEqual([5, 7]);
+  expect(ids(true)).toEqual([5, 1, 7]);
+  expect(itemFarm(found, false)).toMatchObject({ kinds: ["skin", "pool"], mobsOptional: true });
 });

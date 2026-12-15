@@ -29,6 +29,8 @@ export interface LootBook {
   sharedTable: (ref: number) => LootYield;
   toLoot: (expected: Map<number, number>) => LootYield;
   roll: (table: LootTable, entry: number) => Yield;
+  /** Like `roll`, with the shared tables added to the entry's own loot. */
+  rollFlat: (table: LootTable, entry: number) => LootYield;
   /** Expected count per item from a source's own loot and its shared tables, added up as the app does. */
   itemCounts: (source: Pick<Source, "loot" | "refs">) => Map<number, number>;
 }
@@ -61,6 +63,7 @@ export function lootBook({ loot, openable }: Pick<ClassicDb, "loot" | "openable"
       const own = toLoot(expectedLoot(table, refs, entry, rolls));
       return { ...own, refs: [...rolls].filter(([ref]) => hasLoot(sharedTable(ref))).map(([ref, n]) => [ref, round(n)]) };
     },
+    rollFlat: (table, entry) => toLoot(expectedLoot(table, refs, entry)),
     itemCounts({ loot, refs }) {
       const counts = new Map(loot);
       for (const [ref, rolls] of refs) {

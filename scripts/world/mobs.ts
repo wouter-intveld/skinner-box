@@ -20,6 +20,7 @@ interface MobInput {
 
 export function mobs({ classic, pfQuest, wago, forever }: MobInput, book: LootBook, zones: ZoneIndex): { mobs: Placed<Mob>[]; blended: number } {
   const loot = indexLoot(classic.loot.creature);
+  const skins = indexLoot(classic.loot.skinning);
   const stacks = averageStacks([...classic.loot.creature, ...classic.loot.reference]);
   const found: Placed<Mob>[] = [];
   const add = (mob: Omit<Mob, "zones">, where: Map<number, Point[]>) => found.push(placed<Mob>(mob, where));
@@ -47,6 +48,8 @@ export function mobs({ classic, pfQuest, wago, forever }: MobInput, book: LootBo
     const gold = forever.gold[id];
     drops.coin += gold?.kills ? blend(gold.average * gold.kills, gold.kills, creature.money) : creature.money;
     if (!yieldsAnything(drops)) continue;
+    // Skins keep classic-db's rates: forever-db names skins per mob too, but not how many corpses they were counted over.
+    const skin = book.rollFlat(skins, creature.skinId).loot;
     add(
       {
         kind: "mob",
@@ -57,6 +60,7 @@ export function mobs({ classic, pfQuest, wago, forever }: MobInput, book: LootBo
         hostile: wago.hostile.has(creature.faction),
         respawn: classic.respawn.get(id) ?? DEFAULT_RESPAWN,
         ...(!hasRegularSpawn && { unranked: true as const }),
+        ...(skin.length > 0 && { skin }),
         ...drops,
       },
       where,

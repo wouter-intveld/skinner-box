@@ -5,9 +5,9 @@
   import { BY_FREQUENCY, BY_SOURCE, EXPECTED, type IncomeLine } from "./income";
   import type { IncomeMode } from "./scoring";
   import { forSession } from "./session";
-  import type { SourceKind } from "./world";
+  import type { FarmKind } from "./world";
 
-  let { picker, kind, minutes, mode }: { picker: ZonePicker; kind: SourceKind; minutes: number; mode: IncomeMode } = $props();
+  let { picker, kind, minutes, mode }: { picker: ZonePicker; kind: FarmKind; minutes: number; mode: IncomeMode } = $props();
 
   const zones = $derived(picker.compared);
 

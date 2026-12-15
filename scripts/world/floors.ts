@@ -4,6 +4,8 @@
 export interface BuildCounts {
   zones: number;
   mobs: number;
+  /** Mobs with a skinning table in classic-db. */
+  skinnableMobs: number;
   fishingAreas: number;
   sharedTables: number;
   items: number;
@@ -23,6 +25,7 @@ export interface BuildCounts {
 export const FLOORS: BuildCounts = {
   zones: 39,
   mobs: 2280,
+  skinnableMobs: 530,
   fishingAreas: 94,
   sharedTables: 350,
   items: 4150,

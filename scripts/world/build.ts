@@ -1,6 +1,6 @@
 // Builds the world from its sources, without touching the network or the disk.
 
-import { sourceKey, type LootYield, type Source, type World, type ZoneSpawns } from "../../src/lib/world";
+import { skinsOf, sourceKey, type Loot, type Source, type World, type ZoneSpawns } from "../../src/lib/world";
 import type { AzerothAngler } from "../sources/azerothAngler";
 import { DUMP, type ClassicDb } from "../sources/classicDb";
 import type { ForeverDb } from "../sources/foreverDb";
@@ -32,11 +32,11 @@ export interface BuildResult {
 
 /** Every expected count is positive: a count that is not means a bug in the blend. */
 function checkPositive(sources: Source[], tables: World["lootTables"]) {
-  const yields: [string, LootYield][] = [
-    ...sources.map((s): [string, LootYield] => [sourceKey(s), s]),
-    ...Object.entries(tables).map(([id, table]): [string, LootYield] => [`table ${id}`, table]),
+  const yields: [string, Loot][] = [
+    ...sources.map((s): [string, Loot] => [sourceKey(s), [...s.loot, ...skinsOf(s)]]),
+    ...Object.entries(tables).map(([id, table]): [string, Loot] => [`table ${id}`, table.loot]),
   ];
-  for (const [where, { loot }] of yields) {
+  for (const [where, loot] of yields) {
     for (const [item, n] of loot) if (!(n > 0)) throw new Error(`${where} expects ${n} of item ${item}`);
   }
 }
@@ -65,6 +65,7 @@ export function build(sources: Sources): BuildResult {
   const lootTables: World["lootTables"] = {};
   for (const s of all) for (const [ref] of s.refs) lootTables[ref] = book.sharedTable(ref);
   const used = new Set([...all, ...Object.values(lootTables)].flatMap(({ loot }) => loot.map(([item]) => item)));
+  for (const s of all) for (const [item] of skinsOf(s)) used.add(item);
   checkPositive(all, lootTables);
 
   const points = new Map(placed.map(({ source, where }) => [sourceKey(source), where]));
@@ -84,6 +85,7 @@ export function build(sources: Sources): BuildResult {
   const counts: BuildCounts = {
     zones: zones.length,
     mobs: count("mob"),
+    skinnableMobs: all.filter((s) => skinsOf(s).length > 0).length,
     fishingAreas: count("fish"),
     sharedTables: Object.keys(lootTables).length,
     items: used.size,
@@ -103,6 +105,6 @@ export function build(sources: Sources): BuildResult {
     },
     spawns,
     counts,
-    summary: `${zones.length} zones, ${count("mob")} mobs, ${count("herb")} herbs, ${count("ore")} ore nodes, ${count("fish")} fishing areas, ${count("pool")} fishing pools, ${book.containers.size} containers opened, ${counts.sharedTables} shared loot tables, ${used.size} items`,
+    summary: `${zones.length} zones, ${count("mob")} mobs (${counts.skinnableMobs} skinnable), ${count("herb")} herbs, ${count("ore")} ore nodes, ${count("fish")} fishing areas, ${count("pool")} fishing pools, ${book.containers.size} containers opened, ${counts.sharedTables} shared loot tables, ${used.size} items`,
   };
 }

@@ -1,6 +1,6 @@
 import type { Rates, Settings } from "./scoring";
 import type { Target, TargetSort } from "./target";
-import type { SourceKind } from "./world";
+import type { FarmKind } from "./world";
 
 export interface Prefs {
   settings: Settings;
@@ -24,17 +24,25 @@ interface Limit {
 export const LIMITS = {
   level: { min: 1, max: 63, step: 1 },
   skill: { min: 0, max: 300, step: 5 },
+  /** Gear adds skinning skill on top of 300, up to what a level 63 mob needs. */
+  skinning: { min: 0, max: 315, step: 5 },
   /** Lures and poles add fishing skill on top of 300. */
   fishing: { min: 0, max: 400, step: 5 },
   actionsPerHour: { min: 5, max: 400, step: 5 },
   sessionMinutes: { min: 1, max: 1440, step: 1 },
 } satisfies Record<string, Limit>;
 
-export const KINDS: SourceKind[] = ["mob", "herb", "ore", "fish", "pool"];
-export const skillLimit = (kind: SourceKind): Limit => (kind === "fish" || kind === "pool" ? LIMITS.fishing : LIMITS.skill);
-const DEFAULT_RATES: Rates = { mob: 60, herb: 60, ore: 60, fish: 240, pool: 20 };
+export const KINDS: FarmKind[] = ["mob", "skin", "herb", "ore", "fish", "pool"];
+/** Whether a kind of farm filters on mob levels and elites, and whether it filters on a skill. Skinning does both. */
+export const usesLevels = (kind: FarmKind): boolean => kind === "mob" || kind === "skin";
+export const usesSkill = (kind: FarmKind): boolean => kind !== "mob";
+export function skillLimit(kind: FarmKind): Limit {
+  if (kind === "skin") return LIMITS.skinning;
+  return kind === "fish" || kind === "pool" ? LIMITS.fishing : LIMITS.skill;
+}
+const DEFAULT_RATES: Rates = { mob: 60, skin: 60, herb: 60, ore: 60, fish: 240, pool: 20 };
 /** The kinds the single rate saved before rates per kind applied to. */
-const LEGACY_RATE_KINDS: SourceKind[] = ["mob", "herb", "ore"];
+const LEGACY_RATE_KINDS: FarmKind[] = ["mob", "herb", "ore"];
 export const DEFAULT_SETTINGS: Settings = { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false, rates: DEFAULT_RATES };
 export const SORTS: TargetSort[] = ["spawns", "rate"];
 export const DEFAULT_TARGET_SORT: TargetSort = "spawns";
@@ -62,7 +70,7 @@ export function parseSettings(s: Fields): Settings {
   const validRate = (v: unknown): v is number => within(v, rate) && (v - rate.min) % rate.step === 0;
   const legacy = validRate(s.actionsPerHour) ? s.actionsPerHour : undefined;
   const saved = isObject(s.rates) ? s.rates : {};
-  const rateOf = (k: SourceKind) => {
+  const rateOf = (k: FarmKind) => {
     const v = saved[k];
     return validRate(v) ? v : legacy !== undefined && LEGACY_RATE_KINDS.includes(k) ? legacy : d.rates[k];
   };

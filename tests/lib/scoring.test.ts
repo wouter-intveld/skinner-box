@@ -17,6 +17,7 @@ import {
   type MarketPrice,
   type Filter,
   sourceLoot,
+  skinningSkill,
 } from "../../src/lib/scoring";
 import type { Source, World } from "../../src/lib/world";
 
@@ -474,5 +475,41 @@ describe("fishing", () => {
       ["Coast", expect.closeTo(100 * 1.8 * 50, 6)],
       ["Lake", expect.closeTo(100 * 1.8 * 50, 6)],
     ]);
+  });
+});
+
+test("skinning skill follows the Classic rule at the mob's highest level", () => {
+  const at = (level: number) => skinningSkill({ level: [1, level] });
+  expect([1, 10, 11, 20, 21, 60, 63].map(at)).toEqual([1, 1, 10, 100, 105, 300, 315]);
+});
+
+describe("skinning farms", () => {
+  const LEATHER = 300;
+  const mob = (id: number, zone: number, level: number, skin?: Source["loot"]): Source => ({
+    kind: "mob", id, name: `mob ${id}`, level: [level, level], elite: false, hostile: true, respawn: 1, coin: 10,
+    zones: [[zone, 10]], loot: [[100, 1]], refs: [], ...(skin && { skin }),
+  });
+  const hides: World = {
+    ...world,
+    items: { ...world.items, [LEATHER]: item(50) },
+    sources: [mob(1, 1, 30, [[LEATHER, 2]]), mob(2, 1, 30), mob(3, 2, 40, [[LEATHER, 1]])],
+  };
+  const skinning: Filter = { kind: "skin", minLevel: 1, maxLevel: 60, skill: 150, elites: false };
+
+  test("rank only skinnable mobs the skill reaches, counting their drops, coin and skins together", () => {
+    const ranked = rankZones(hides, prices, skinning);
+    // Level 40 needs 200, so only the level 30 mob counts, without the mob in its zone that cannot be skinned.
+    expect(ranked.map((z) => z.zone.name)).toEqual(["Rich"]);
+    expect(ranked[0].yield.unitsPerAction).toEqual(new Map([[100, 1], [LEATHER, 2]]));
+    expect(ranked[0].goldPerHour).toBeCloseTo(RATE * (10 + 100 * (1 - AH_CUT) + 2 * 50));
+    expect(rankZones(hides, prices, { ...skinning, skill: 200 }).map((z) => z.zone.name)).toEqual(["Rich", "Poor"]);
+    expect(rankZones(hides, prices, { ...skinning, maxLevel: 29 })).toEqual([]);
+  });
+
+  test("a skinned mob is worth its kill plus its skins, and the mob ranking leaves skins out", () => {
+    const [share] = sourceShares(zoneYields(hides, skinning)[0].sources, sourceValuer(hides, prices));
+    expect(share.copperPerAction).toBeCloseTo(10 + 100 * (1 - AH_CUT) + 100);
+    const [mobs] = rankZones(hides, prices, { ...skinning, kind: "mob" });
+    expect(mobs.yield.unitsPerAction.has(LEATHER)).toBe(false);
   });
 });

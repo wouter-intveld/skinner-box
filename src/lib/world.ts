@@ -1,5 +1,8 @@
 export type SourceKind = "mob" | "herb" | "ore" | "fish" | "pool";
 
+/** A way to farm: one kind of source each, plus skinning, which kills mobs and skins them too. */
+export type FarmKind = SourceKind | "skin";
+
 export interface Zone {
   id: number;
   name: string;
@@ -33,6 +36,8 @@ export interface Mob extends SourceBase {
   respawn: number;
   /** No regular spawn is known (event and summoned mobs), so rankings leave it out. */
   unranked?: true;
+  /** What skinning one corpse yields, kept apart from its drops; absent when it cannot be skinned. */
+  skin?: Loot;
 }
 
 export interface GatherNode extends SourceBase {
@@ -69,6 +74,9 @@ export type Rect = [left: number, top: number, right: number, bottom: number];
 export type ZoneSpawns = Record<string, Point[]>;
 
 export const QUALITY_COLORS = ["#9d9d9d", "#ffffff", "#1eff00", "#0070dd", "#a335ee", "#ff8000"];
+
+/** What skinning a source yields, which is nothing for anything but a skinnable mob. */
+export const skinsOf = (s: Source): Loot => (s.kind === "mob" && s.skin) || [];
 
 export const sourceKey = (s: Pick<Source, "kind" | "id">) => `${s.kind}:${s.id}`;
 

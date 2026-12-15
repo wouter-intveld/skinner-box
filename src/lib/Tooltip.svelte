@@ -1,7 +1,7 @@
 <script lang="ts">
   import Money from "./Money.svelte";
   import type { PriceBook } from "./prices";
-  import { coinOf, fairPrice, sourceLoot, unitValue } from "./scoring";
+  import { coinOf, fairPrice, skinningSkill, sourceLoot, unitValue } from "./scoring";
   import { formatCount } from "./session";
   import { TIP_MARGIN, tipLeft } from "./tipPosition";
   import { tooltip } from "./tooltip.svelte";
@@ -100,21 +100,23 @@
         </div>
       {/if}
     {:else}
-      {@const { source: s, spawns, perHour, catches } = tooltip.tip.placement}
+      {@const { source: s, spawns, perHour, catches, skin } = tooltip.tip.placement}
       {@const text = KIND_TEXT[s.kind]}
       {@const coin = coinOf(s, world)}
       <!-- Open water loot is per catch, while its value per cast counts the casts that catch nothing. -->
       {@const per = s.kind === "fish" ? "catch" : text.action}
-      {@const drops = sourceLoot(s, world)
-        .map(([id, n]) => {
+      <!-- An item can both drop and be skinned, so skins keep their own rows. -->
+      {@const drops = [...sourceLoot(s, world).map((l) => ({ l, skinned: false })), ...(skin ?? []).map((l) => ({ l, skinned: true }))]
+        .map(({ l: [id, n], skinned }) => {
           const each = unitValue(world.items[id], book.prices.get(id));
-          return { id, n, item: world.items[id], each, value: n * each };
+          return { id, n, skinned, item: world.items[id], each, value: n * each };
         })
         .sort((a, b) => b.value - a.value)}
       {@const total = drops.reduce((sum, d) => sum + d.value, coin)}
       <p class="name" style:color={s.kind !== "mob" ? "#fff" : s.hostile ? "#ff2020" : "#ffd100"}>{s.name}</p>
       {#if s.kind === "mob"}
         <p>Level {s.level[0]}{s.level[1] !== s.level[0] ? `-${s.level[1]}` : ""}{s.elite ? " (Elite)" : ""}</p>
+        {#if skin}<p>Requires {KIND_TEXT.skin.skill} ({skinningSkill(s)})</p>{/if}
         <p class="dim">{s.hostile ? "Hostile" : "Neutral"} · {spawns} spawns in this zone</p>
       {:else if s.kind === "fish"}
         <p>Requires {text.skill}{s.skill > 0 ? ` (${s.skill})` : ""}</p>
@@ -133,11 +135,11 @@
             <tr><th colspan="2"></th><th>Drops</th><th>Each</th><th>Per {per}</th></tr>
           </thead>
           <tbody>
-            {#each drops.slice(0, SOURCE_DROPS) as d (d.id)}
+            {#each drops.slice(0, SOURCE_DROPS) as d (`${d.id}:${d.skinned}`)}
               <tr>
                 <td><img src={book.icons.get(d.id) ?? UNKNOWN_ICON} alt="" /></td>
                 <td class="drop-name" style:color={QUALITY_COLORS[d.item.quality]}>{d.item.name}</td>
-                <td class="odds">{formatExpected(d.n, per)}</td>
+                <td class="odds">{formatExpected(d.n, d.skinned ? "skin" : per)}</td>
                 <td class="val each"><Money copper={d.each} /></td>
                 <td class="val"><Money copper={d.value} /></td>
               </tr>

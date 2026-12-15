@@ -1,6 +1,6 @@
 import type { FarmFilter } from "./farmView";
 import type { ZoneResult } from "./scoring";
-import type { SourceKind } from "./world";
+import type { FarmKind } from "./world";
 
 export const MAX_COMPARED = 3;
 /** Collapsed, the zone grid lists this many zones. */
@@ -25,7 +25,7 @@ const names = new Intl.ListFormat("en", { type: "conjunction" });
 export class ZonePicker {
   /** Whether the grid lists every zone rather than the top COLLAPSED. */
   expanded = $state(false);
-  #picks: { kind: SourceKind | undefined; ids: readonly number[] } = $state.raw({ kind: undefined, ids: [] });
+  #picks: { kind: FarmKind | undefined; ids: readonly number[] } = $state.raw({ kind: undefined, ids: [] });
   /** Describes the filter that caused it, so the next filter edit retires it. */
   #removal: { filter: FarmFilter | undefined; text: string } | undefined = $state.raw();
   readonly #ranking: () => Ranking;

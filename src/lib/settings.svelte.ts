@@ -2,7 +2,7 @@ import type { FarmFilter } from "./farmView";
 import { fitsSaved, forKind } from "./navigation.svelte";
 import { parsePrefs, type Prefs } from "./prefs";
 import type { Target } from "./target";
-import type { SourceKind } from "./world";
+import type { FarmKind } from "./world";
 
 const KEY = "settings";
 
@@ -54,7 +54,7 @@ export function createSettings(storage: Pick<Storage, "getItem" | "setItem"> = {
   }
 
   // Only the edited kind's rate is saved, so rates another tab saved for other kinds stay.
-  function setRate(kind: SourceKind, value: number) {
+  function setRate(kind: FarmKind, value: number) {
     update((latest) => ({ ...latest, settings: { ...latest.settings, rates: { ...latest.settings.rates, [kind]: value } } }));
     live.rates = { ...live.rates, [kind]: value };
   }
@@ -66,7 +66,7 @@ export function createSettings(storage: Pick<Storage, "getItem" | "setItem"> = {
   }
 
   // A kind change always saves, with the skill clamped the way the view clamps it, so later skill edits land in the new kind.
-  const saveKind = (kind: SourceKind) => update((latest) => ({ ...latest, settings: forKind(latest.settings, kind) }));
+  const saveKind = (kind: FarmKind) => update((latest) => ({ ...latest, settings: forKind(latest.settings, kind) }));
   const saveTarget = (target: Target | null) => update((latest) => ({ ...latest, target }));
   return { live, saved, set, setRate, replaceMarketKey, saveFilterEdit, saveKind, saveTarget };
 }

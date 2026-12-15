@@ -3,7 +3,7 @@ import { editFilter, targetView, withKind, zoneView, type Navigation } from "./n
 import type { IncomeMode } from "./scoring";
 import type { createSettings } from "./settings.svelte";
 import type { Target, TargetSort } from "./target";
-import type { SourceKind, World } from "./world";
+import type { FarmKind, World } from "./world";
 
 /** What the controls do: a deliberate change saves its preference and changes the view in one step. */
 export function viewActions(nav: Navigation, settings: ReturnType<typeof createSettings>, world: () => World | undefined) {
@@ -32,7 +32,7 @@ export function viewActions(nav: Navigation, settings: ReturnType<typeof createS
       nav.go(nav.backFrom(saveTarget(null)));
     },
 
-    switchKind(kind: SourceKind) {
+    switchKind(kind: FarmKind) {
       const view = nav.view;
       if (view?.view !== "ranked" || view.filter.kind === kind) return;
       nav.go(withKind(view, kind, saveKind(kind)));
