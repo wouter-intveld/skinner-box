@@ -4,7 +4,7 @@ Static Svelte 5 + TypeScript app (Vite, Bun) that ranks WoW Forever farming zone
 
 ## How data flows
 
-1. `scripts/build-data.ts` turns cmangos classic-db, pfQuest, forever-db and `data/sources/*.csv` (Blizzard tables from wago.tools, WoW Forever client build) into `public/data/world.json` at build time. `scripts/forever.ts` blends forever-db's kill counts and AzerothAngler's catch counts into the classic-db rates.
+1. `scripts/build-data.ts` turns cmangos classic-db, pfQuest, forever-db and `data/sources/*.csv` (Blizzard tables from wago.tools, WoW Forever client build) into `public/data/world.json` at build time. `scripts/sources/` has one adapter per upstream that downloads it, checks it and returns typed records. `scripts/world/` builds the world from those records without network or disk; `scripts/world/forever.ts` blends forever-db's kill counts and AzerothAngler's catch counts into the classic-db rates.
 2. The browser loads `world.json` once and fetches live prices from tk.gg per auction house.
 3. `src/lib/scoring.ts` and `src/lib/target.ts` combine both. Components only render what these modules return.
 
@@ -13,9 +13,10 @@ Static Svelte 5 + TypeScript app (Vite, Bun) that ranks WoW Forever farming zone
 - Use Bun for everything (`bun install`, `bun test`, `bun run <script>`); there is no npm or Node setup.
 - Keep logic in plain `src/lib/*.ts` modules with a `*.test.ts` beside them. Tests build a small synthetic world, not the real `world.json`.
 - Reactive `*.svelte.ts` modules get tests beside them too: `bunfig.toml` preloads `scripts/svelte-test-preload.ts`, which compiles their runes. Drive async behaviour with fetches the test answers explicitly, not with sleeps (see `market.test.ts`).
-- `world.json` is generated and gitignored. Change its shape in `scripts/build-data.ts` and the shared types in `src/lib/world.ts` together, then run `bun run data`. `predev` and `prebuild` regenerate the data when it is missing or when the generator, `src/lib/world.ts` or `data/sources/*.csv` changed (hash in `.cache/world-inputs.sha256`). Add a new generator input to `INPUTS` in `scripts/build-data.ts` and to the data layer of the `Dockerfile`.
+- `world.json` is generated and gitignored. Change its shape in `scripts/world/` and the shared types in `src/lib/world.ts` together, then run `bun run data`. `predev` and `prebuild` regenerate the data when it is missing or when the build's code or `data/sources/*.csv` changed (hash in `.cache/world-inputs.sha256`). Build code in `scripts/sources/` and `scripts/world/` counts as an input by itself; add anything the build imports from elsewhere to `INPUTS` in `scripts/build-data.ts` and to the data layer of the `Dockerfile`.
+- Put a new data source in its own adapter in `scripts/sources/`, and test `scripts/world/` with small typed sources, as `build.test.ts` does.
 - `bun run data` reuses downloads in `$TMPDIR/skinner-box` forever. Delete that directory to fetch fresh sources.
-- The build checks upstream data before using it: forever-db and AzerothAngler through `scripts/upstream.ts`, SQL and CSV tables through the columns each read names. It stops when an output count falls below `FLOORS` in `scripts/upstream.ts`. Read a new upstream field through these checks. Lower a floor only when a source legitimately shrank, never to get a build through.
+- The build checks upstream data before using it: forever-db and AzerothAngler through the parsers in their adapters, SQL and CSV tables through the columns each read names. It stops when an output count falls below `FLOORS` in `scripts/world/floors.ts`. Read a new upstream field through these checks. Lower a floor only when a source legitimately shrank, never to get a build through.
 - Read tk.gg fields by name through the response's `f` array, as `toPriceBook` does, never by position. All prices and coin are in copper.
 - A tk.gg market key such as `eu-2-111` names one faction house; the `grp` field is the ruleset. Houses of one world are merged by `toPriceBook`.
 - The Cache API exists only in secure contexts. `fetchJson` falls back to a plain fetch when the Cache API is missing or fails, so the app still works over plain HTTP on a LAN address. Keep that path working.

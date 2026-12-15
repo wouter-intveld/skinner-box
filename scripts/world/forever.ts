@@ -7,54 +7,10 @@
 // takes over as they add up. On average the blend equals the classic-db rate at any number of kills, so a single lucky
 // drop no longer lifts a rare item.
 
+import type { Point } from "../../src/lib/world";
+import type { CatchRates } from "../sources/azerothAngler";
+import type { ForeverDb, Seen } from "../sources/foreverDb";
 import type { LootRow } from "./loot";
-import type { Point } from "../src/lib/world";
-
-/** Counts per item id: [corpses that held the item, corpses looted]. */
-export type Seen = Record<string, [drops: number, corpses: number]>;
-
-/** The tables of forever-db's `forever.json` the build reads. Ids are object keys, so they are strings. */
-export interface ForeverDb {
-  meta: { build: string };
-  /** Per mob as `c<id>`. */
-  seen: Record<string, Seen>;
-  /** Per mob: average copper per kill, smallest pile, largest pile, kills. */
-  gold: Record<string, [average: number, min: number | null, max: number | null, kills: number]>;
-  /** Levels and rank are null for about a quarter of the NPCs, and a few have no name. */
-  npc: Record<string, [name: string | null, title: string | null, minLevel: number | null, maxLevel: number | null, rank: number | null]>;
-  /** NPCs friendly to a faction: "A", "H" or "AH". */
-  nfac: Record<string, string>;
-  /** Map spots per `c<id>` and UiMap id, as x, y pairs from 0 to 1000. */
-  spz: Record<string, Record<string, number[]>>;
-  /** Zones by area id, with their UiMap id and their outline loops on that map, as x, y pairs from 0 to 1000. */
-  zbord: Record<string, { ui?: number; m?: number[][] }>;
-  /** UiMaps: name, parent map, map type (3 is a zone). */
-  umap: Record<string, [name: string, parent: number, type: number]>;
-  /** About a sixth of the items have no name, quality or levels. */
-  item: Record<
-    string,
-    [name: string | null, quality: number | null, requiredLevel: number | null, itemLevel: number | null, cls: number | null, sub: number | null, slot: number | null]
-  >;
-  iprice: Record<string, [buy: number, sell: number]>;
-  iinfo: Record<string, [bonding: number, stack: number, maxCount: number, bagSlots: number, speed: number]>;
-}
-
-/** AzerothAngler's catches per zone, the parts the build reads. Zone ids are area ids, as in classic-db. */
-export interface CatchRates {
-  /** `skill` is the fishing skill the zone's open water needs, when known. */
-  zones: Record<string, { totalCatches: number; skill: number | null }>;
-  /** Per item id: catches of that item in each zone. */
-  ratesByFish: Record<string, { zoneId: number; count: number }[]>;
-}
-
-/** A fish AzerothAngler tracks; `school` fish and fish in `pool` water also come from pools. */
-export interface CatchFish {
-  itemId: number;
-  kind: "fish" | "school" | "trophy" | "treasure";
-  /** The lowest fishing skill that catches this fish anywhere. */
-  skill: number;
-  spots: { water: "inland" | "coastal" | "pool" | "school" }[];
-}
 
 export const PRIOR_KILLS = 20;
 /** Expected sightings a classic-db rate counts as at least. */

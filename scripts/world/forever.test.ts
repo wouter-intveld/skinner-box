@@ -13,9 +13,9 @@ import {
   zoneOutline,
   zoneSpots,
   zonesByMap,
-  type CatchRates,
-  type Seen,
 } from "./forever";
+import type { CatchRates } from "../sources/azerothAngler";
+import type { Seen } from "../sources/foreverDb";
 import type { LootRow } from "./loot";
 
 const row = (item: number, minOrRef: number, max: number): LootRow => ({ entry: 1, item, chance: 50, group: 0, minOrRef, max, condition: 0 });
