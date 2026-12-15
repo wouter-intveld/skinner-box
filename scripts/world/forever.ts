@@ -106,10 +106,6 @@ export function zonesByMap(zbord: ForeverDb["zbord"], known: Set<number>): Map<s
   return zones;
 }
 
-/** A zone's border loops in percent of its map, for drawing the zone where no map image exists. */
-export const zoneOutline = (loops: number[][]): Point[][] =>
-  loops.map((xy) => Array.from({ length: Math.floor(xy.length / 2) }, (_, i): Point => [xy[2 * i] / 10, xy[2 * i + 1] / 10]));
-
 /** An NPC's spots per zone in percent of the zone map, leaving out maps without a zone. */
 export function zoneSpots(spots: Record<string, number[]>, zones: Map<string, number>): Map<number, Point[]> {
   const out = new Map<number, Point[]>();

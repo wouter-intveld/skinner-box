@@ -103,7 +103,7 @@
               <img src={icons.get(r.target.id) ?? UNKNOWN_ICON} alt="" />
             {/if}
             <span class="name" style:color={r.color}>{r.name}</span>
-            <span class="kind">{"mob" in r ? `Mob · ${describeSource(r.mob)}` : "zone" in r ? (r.zone.outline ? "Zone · new in Forever" : "Zone") : "Item"}</span>
+            <span class="kind">{"mob" in r ? `Mob · ${describeSource(r.mob)}` : "zone" in r ? (r.zone.forever ? "Zone · new in Forever" : "Zone") : "Item"}</span>
           </button>
         </li>
       {/each}

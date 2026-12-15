@@ -5,8 +5,8 @@ export interface Zone {
   name: string;
   /** Fishing skill the zone's water needs, which its pools use too; absent when the game data names none. */
   fishing?: number;
-  /** Border loops in percent of the zone map, for zones Wowhead has no Classic map image of; the map draws them instead. */
-  outline?: Point[][];
+  /** A zone Classic did not have, or did not use. */
+  forever?: true;
 }
 
 export interface LootYield {

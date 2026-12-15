@@ -8,19 +8,10 @@
 
   let {
     zone,
-    outline,
     sources,
     ranks,
     highlight = $bindable(),
-  }: {
-    zone: number;
-    /** The zone's border in percent of its map, drawn where no map image exists. */
-    outline?: Point[][];
-    sources: SourceShare[];
-    ranks: Map<string, number>;
-    highlight: string | undefined;
-  } = $props();
-  const outlinePath = $derived(outline?.map((loop) => `M${loop.map(([x, y]) => `${x} ${y}`).join("L")}Z`).join(" "));
+  }: { zone: number; sources: SourceShare[]; ranks: Map<string, number>; highlight: string | undefined } = $props();
 
   const spawnLoader = new ZoneSpawnLoader();
   $effect(() => {
@@ -73,12 +64,7 @@
   onmousemove={hover}
   onmouseleave={leave}
 >
-  {#if outlinePath}
-    <svg class="bg outline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={outlinePath} /></svg>
-    <p class="note muted">No map image for this zone yet: outline from forever-db</p>
-  {:else}
-    <img class="bg" src={zoneMapUrl(zone)} alt="" />
-  {/if}
+  <img class="bg" src={zoneMapUrl(zone)} alt="" />
   {#if spawnError}<p class="note">Spawn points unavailable: {spawnError}</p>{/if}
   <!--
     Highlighting dims one wrapper and draws the lit source again on top. Restyling every
@@ -156,16 +142,6 @@
     width: 100%;
     height: 100%;
     filter: saturate(0.8) brightness(0.85);
-  }
-  .outline path {
-    fill: color-mix(in srgb, var(--gold) 22%, var(--panel));
-    fill-rule: evenodd;
-    stroke: color-mix(in srgb, var(--gold) 70%, transparent);
-    stroke-width: 1.5;
-    vector-effect: non-scaling-stroke;
-  }
-  .note.muted {
-    color: var(--muted);
   }
   .spots {
     position: absolute;

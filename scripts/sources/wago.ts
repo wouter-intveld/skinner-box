@@ -1,10 +1,13 @@
 // wago.tools: the WoW Forever client's own tables. The committed ones in data/sources come from the same build.
 
 import { readFileSync } from "node:fs";
+import type { Point } from "../../src/lib/world";
 import { cached } from "./cache";
 import { csv } from "./sql";
 
 export const WAGO_BUILD = "1.60.1.71427";
+/** A Classic client, whose zone maps have the frames pfQuest's positions are in. */
+const CLASSIC_BUILD = "1.15.9.71313";
 const OVERLAY_AREAS = 4;
 const LOCK_SLOTS = 8;
 const LOCK_KEY_SKILL = 2;
@@ -18,6 +21,8 @@ const LOCK_COLUMNS = ["ID", ...["_Index_", "Type_", "Skill_"].flatMap((c) => num
 const OVERLAY_COLUMNS = ["HitRectLeft", "HitRectTop", "HitRectRight", "HitRectBottom", ...numbered("AreaID_", OVERLAY_AREAS)];
 
 export interface Wago {
+  /** Zones whose map Forever redrew in another frame, with the move from a Classic map position to the Forever one. */
+  reframed: Map<number, Reframe>;
   /** Faction templates that attack players. */
   hostile: Set<number>;
   /** Faction templates not worth farming. */
@@ -30,11 +35,41 @@ export interface Wago {
 }
 
 export interface WagoTables {
+  classicMaps: string;
+  foreverMaps: string;
   faction: string;
   factionTemplate: string;
   lock: string;
   areaTable: string;
   worldMapOverlay: string;
+}
+
+export type Reframe = (p: Point) => Point;
+
+const FRAME_COLUMNS = ["AreaID", "UiMin_0", "UiMax_0", "Region_0", "Region_1", "Region_3", "Region_4"] as const;
+const SAME_FRAME_YARDS = 1;
+
+/** World coordinates of each zone map's edges. World y runs along the map's width and x along its height, both downwards. */
+function mapFrames(uiMapAssignment: string) {
+  const rows = csv(uiMapAssignment, FRAME_COLUMNS, "UiMapAssignment").filter((r) => Number(r.UiMin_0) === 0 && Number(r.UiMax_0) === 1);
+  return new Map(
+    rows.map((r) => [Number(r.AreaID), { left: Number(r.Region_4), right: Number(r.Region_1), top: Number(r.Region_3), bottom: Number(r.Region_0) }]),
+  );
+}
+
+export function reframedZones(classicMaps: string, foreverMaps: string): Map<number, Reframe> {
+  const forever = mapFrames(foreverMaps);
+  const percent = (n: number) => Number((n * 100).toFixed(1));
+  const moves = new Map<number, Reframe>();
+  for (const [zone, from] of mapFrames(classicMaps)) {
+    const to = forever.get(zone);
+    if (!to || (Object.keys(from) as (keyof typeof from)[]).every((edge) => Math.abs(from[edge] - to[edge]) < SAME_FRAME_YARDS)) continue;
+    moves.set(zone, ([x, y]) => [
+      percent((to.left - (from.left - (x / 100) * (from.left - from.right))) / (to.left - to.right)),
+      percent((to.top - (from.top - (y / 100) * (from.top - from.bottom))) / (to.top - to.bottom)),
+    ]);
+  }
+  return moves;
 }
 
 export function parseWago(tables: WagoTables): Wago {
@@ -52,6 +87,7 @@ export function parseWago(tables: WagoTables): Wago {
   }
 
   return {
+    reframed: reframedZones(tables.classicMaps, tables.foreverMaps),
     hostile: ids(templates.filter((t) => attacksPlayers(t) || Number(t.FactionGroup) & MONSTER_GROUP)),
     // Guards and townsfolk friendly to players, and members of reputation factions (Argent Dawn, Steamwheedle) that do
     // not attack players.
@@ -73,14 +109,21 @@ export function parseWago(tables: WagoTables): Wago {
 }
 
 export async function loadWago(): Promise<Wago> {
-  const download = (table: string) => cached(`${table}-${WAGO_BUILD}.csv`, `https://wago.tools/db2/${table}/csv?build=${WAGO_BUILD}`);
+  const download = (table: string, build = WAGO_BUILD) => cached(`${table}-${build}.csv`, `https://wago.tools/db2/${table}/csv?build=${build}`);
   const committed = (table: string) => readFileSync(`data/sources/${table}.csv`, "utf8");
-  const [areaTable, worldMapOverlay] = await Promise.all([download("AreaTable"), download("WorldMapOverlay")]);
+  const [areaTable, worldMapOverlay, foreverMaps, classicMaps] = await Promise.all([
+    download("AreaTable"),
+    download("WorldMapOverlay"),
+    download("UiMapAssignment"),
+    download("UiMapAssignment", CLASSIC_BUILD),
+  ]);
   return parseWago({
     faction: committed("Faction"),
     factionTemplate: committed("FactionTemplate"),
     lock: committed("Lock"),
     areaTable,
     worldMapOverlay,
+    classicMaps,
+    foreverMaps,
   });
 }

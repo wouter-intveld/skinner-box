@@ -239,7 +239,7 @@
         {/if}
       {/snippet}
       {#snippet map()}
-        <ZoneMap zone={detail.zone.id} outline={detail.zone.outline} sources={shares} {ranks} bind:highlight />
+        <ZoneMap zone={detail.zone.id} sources={shares} {ranks} bind:highlight />
         {#if !mob}
           <h3>{detail.zone.name} · sources</h3>
           <ul class="sources">

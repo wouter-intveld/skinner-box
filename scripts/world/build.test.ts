@@ -36,6 +36,7 @@ const sources: Sources = {
     objects: new Map(),
   },
   wago: {
+    reframed: new Map(),
     hostile: new Set([1]),
     peaceful: new Set(),
     gathering: new Map(),
@@ -49,7 +50,7 @@ const sources: Sources = {
     npc: { 200: ["Sprite", null, 1, 2, 0] },
     nfac: {},
     spz: { c200: { 2521: [500, 250] } },
-    zbord: { 12: { ui: 1429 }, 16593: { ui: 2521, m: [[0, 0, 1000, 0, 1000, 1000]] } },
+    zbord: { 12: { ui: 1429 }, 16593: { ui: 2521 } },
     umap: { 1429: ["Elwynn Forest", 0, 3], 2521: ["Zephras Isle", 0, 3] },
     item: { [FEATHER]: ["Feather", 1, 1, 1, 7, 0, 0] },
     iprice: { [FEATHER]: [0, 5] },
@@ -70,15 +71,22 @@ test("a creature both sources know blends its own drops and keeps its shared tab
   expect(counts).toMatchObject({ mobs: 2, blendedMobs: 1, pfQuestCreatures: 1 });
 });
 
-test("a creature only Forever has gets Forever's rates, items and zone, with the zone's outline", () => {
+test("a creature only Forever has gets Forever's rates, items and zone, marked as new in Forever", () => {
   const { world, spawns } = build(sources);
   const sprite = world.sources.find((s) => s.id === 200)!;
   expect(sprite).toMatchObject({ name: "Sprite", level: [1, 2], loot: [[FEATHER, 0.25]], refs: [], zones: [[16593, 1]] });
   expect(world.zones).toEqual([
     { id: 12, name: "Elwynn Forest" },
-    { id: 16593, name: "Zephras Isle", outline: [[[0, 0], [100, 0], [100, 100]]] },
+    { id: 16593, name: "Zephras Isle", forever: true },
   ]);
   expect(world.items[FEATHER]).toMatchObject({ name: "Feather", vendor: 5 });
+  expect(spawns.get(16593)).toEqual({ "mob:200": [[50, 25]] });
+});
+
+test("pfQuest's positions move onto the map of a zone Forever redrew, and forever-db's stay", () => {
+  const shift = new Map([12, 16593].map((zone) => [zone, ([x, y]: [number, number]): [number, number] => [x + 5, y - 5]]));
+  const { spawns } = build({ ...sources, wago: { ...sources.wago, reframed: shift } });
+  expect(spawns.get(12)).toEqual({ "mob:100": [[15, 15], [35, 35]] });
   expect(spawns.get(16593)).toEqual({ "mob:200": [[50, 25]] });
 });
 

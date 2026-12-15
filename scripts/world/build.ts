@@ -4,7 +4,7 @@ import { sourceKey, type LootYield, type Source, type World, type ZoneSpawns } f
 import type { AzerothAngler } from "../sources/azerothAngler";
 import { DUMP, type ClassicDb } from "../sources/classicDb";
 import type { ForeverDb } from "../sources/foreverDb";
-import type { PfQuest } from "../sources/pfQuest";
+import type { PfQuest, Spawns } from "../sources/pfQuest";
 import { WAGO_BUILD, type Wago } from "../sources/wago";
 import { lootBook } from "./book";
 import { fishing } from "./fishing";
@@ -41,7 +41,15 @@ function checkPositive(sources: Source[], tables: World["lootTables"]) {
   }
 }
 
-export function build(input: Sources): BuildResult {
+/** pfQuest's positions on Forever's maps, which every zone shows. */
+function onForeverMaps(pfQuest: PfQuest, reframed: Wago["reframed"]): PfQuest {
+  const move = (spawns: Spawns): Spawns =>
+    new Map([...spawns].map(([id, zones]) => [id, new Map([...zones].map(([zone, points]) => [zone, points.map(reframed.get(zone) ?? ((p) => p))]))]));
+  return { ...pfQuest, creatures: move(pfQuest.creatures), objects: move(pfQuest.objects) };
+}
+
+export function build(sources: Sources): BuildResult {
+  const input = { ...sources, pfQuest: onForeverMaps(sources.pfQuest, sources.wago.reframed) };
   const { classic, pfQuest, wago, forever } = input;
   const book = lootBook(classic);
   const index = zoneIndex(pfQuest, forever, wago);
@@ -49,14 +57,14 @@ export function build(input: Sources): BuildResult {
   const placed = [...mobsPlaced, ...objects(classic, pfQuest, wago, book)];
   const spawned = placed.map((p) => p.source);
   const water = fishing(input, book, index, spawned);
-  const sources: Source[] = [...spawned, ...water.areas];
-  const zones = zoneList(new Set(spawned.flatMap((s) => s.zones.map(([zone]) => zone))), index, forever, water.skills);
-  for (const s of sources) s.zones = s.zones.filter(([zone]) => index.nameOf(zone) !== undefined);
+  const all: Source[] = [...spawned, ...water.areas];
+  const zones = zoneList(new Set(spawned.flatMap((s) => s.zones.map(([zone]) => zone))), index, water.skills);
+  for (const s of all) s.zones = s.zones.filter(([zone]) => index.nameOf(zone) !== undefined);
 
   const lootTables: World["lootTables"] = {};
-  for (const s of sources) for (const [ref] of s.refs) lootTables[ref] = book.sharedTable(ref);
-  const used = new Set([...sources, ...Object.values(lootTables)].flatMap(({ loot }) => loot.map(([item]) => item)));
-  checkPositive(sources, lootTables);
+  for (const s of all) for (const [ref] of s.refs) lootTables[ref] = book.sharedTable(ref);
+  const used = new Set([...all, ...Object.values(lootTables)].flatMap(({ loot }) => loot.map(([item]) => item)));
+  checkPositive(all, lootTables);
 
   const points = new Map(placed.map(({ source, where }) => [sourceKey(source), where]));
   const spawns = new Map(
@@ -71,7 +79,7 @@ export function build(input: Sources): BuildResult {
     ]),
   );
 
-  const count = (kind: Source["kind"]) => sources.filter((s) => s.kind === kind).length;
+  const count = (kind: Source["kind"]) => all.filter((s) => s.kind === kind).length;
   const counts: BuildCounts = {
     zones: zones.length,
     mobs: count("mob"),
@@ -87,7 +95,7 @@ export function build(input: Sources): BuildResult {
     world: {
       source: `cmangos classic-db ${DUMP} blended with forever-db ${forever.meta.build} drop counts and AzerothAngler (Wowhead) catch counts, spawns from pfQuest and forever-db, areas from wago.tools ${WAGO_BUILD}`,
       zones,
-      sources,
+      sources: all,
       lootTables,
       items: itemRecords(used, classic, forever),
     },

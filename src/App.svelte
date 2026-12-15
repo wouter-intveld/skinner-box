@@ -499,7 +499,7 @@
 
         <Workspace>
           {#snippet map()}
-            <ZoneMap zone={detail.zone.id} outline={detail.zone.outline} sources={mapSources} {ranks} bind:highlight />
+            <ZoneMap zone={detail.zone.id} sources={mapSources} {ranks} bind:highlight />
           {/snippet}
           {#snippet side()}
             <IncomeBreakdown zone={detail} {minutes} {mode} />

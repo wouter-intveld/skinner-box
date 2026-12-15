@@ -4,15 +4,12 @@ import type { Point, Zone } from "../../src/lib/world";
 import type { ForeverDb } from "../sources/foreverDb";
 import type { PfQuest } from "../sources/pfQuest";
 import type { Wago } from "../sources/wago";
-import { zoneMapAreas, zoneOutline, zoneSpots, zonesByMap } from "./forever";
+import { zoneMapAreas, zoneSpots, zonesByMap } from "./forever";
 
 const BATTLEGROUNDS = new Set([2597, 3277, 3358]);
 
 export interface ZoneIndex {
-  /**
-   * Zones new in Forever (and Mount Hyjal, unused in Classic): they have no pfQuest spawns and no Classic map image, so
-   * the app draws their outline instead.
-   */
+  /** Zones new in Forever (and Mount Hyjal, unused in Classic), which have no pfQuest spawns. */
   foreverZones: Set<number>;
   /** Undefined for areas that are no zone of the world. */
   nameOf: (zone: number) => string | undefined;
@@ -32,15 +29,14 @@ export function zoneIndex(pfQuest: PfQuest, forever: ForeverDb, wago: Wago): Zon
   };
 }
 
-/** The zones in `ids` the world has, by name, with their fishing skill and, for Forever's own zones, their outline. */
-export function zoneList(ids: Iterable<number>, index: ZoneIndex, forever: ForeverDb, fishing: Map<number, number>): Zone[] {
+/** The zones in `ids` the world has, by name, with their fishing skill. */
+export function zoneList(ids: Iterable<number>, index: ZoneIndex, fishing: Map<number, number>): Zone[] {
   return [...ids]
     .flatMap((id): Zone[] => {
       const name = index.nameOf(id);
       if (name === undefined) return [];
       const skill = fishing.get(id);
-      const outline = index.foreverZones.has(id) ? forever.zbord[id]?.m : undefined;
-      return [{ id, name, ...(skill !== undefined && { fishing: skill }), ...(outline && { outline: zoneOutline(outline) }) }];
+      return [{ id, name, ...(skill !== undefined && { fishing: skill }), ...(index.foreverZones.has(id) && { forever: true as const }) }];
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }

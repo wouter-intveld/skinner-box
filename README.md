@@ -82,7 +82,8 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 | Spawns per zone | [pfQuest](https://github.com/shagu/pfQuest) `db/units.lua`, `db/objects.lua` | Build time |
 | Herb and ore skill requirements | `data/sources/Lock.csv` from [wago.tools](https://wago.tools/db2/Lock), WoW Forever client build 1.60.1.71427 | Build time |
 | Which NPCs are not farmable (guards, Argent Dawn, goblin towns) | `data/sources/FactionTemplate.csv`, `Faction.csv` from wago.tools, plus pfQuest's friendly flag | Build time |
-| Zone maps | Wowhead Classic map images; for zones new in Forever, the zone outline from forever-db | Live in the browser |
+| Zone maps | Wowhead's WoW Forever map images | Live in the browser |
+| Bounds of the zone maps, to place pfQuest's Classic positions on Forever's maps | wago.tools `UiMapAssignment` of a Classic and the Forever client | Build time |
 
 Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses are cached for 15 minutes with the Cache API.
 
@@ -103,7 +104,7 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 - Mob drop rates and coin blend classic-db with what WoW Forever players counted (forever-db): rate = (corpses that held the item + w × classic-db rate) / (corpses looted + w). The classic-db rate counts as w kills: 20, or for a rare item as many kills as it takes to expect three drops (w = 3 / rate, so 3,000 kills for a 0.1% drop). It dominates for mobs with few recorded kills, and the Forever rate takes over as kills add up. On average the blend equals the classic-db rate at any number of kills, so a single lucky drop of a rare item barely moves it, and neither do kills without one. forever-db counts whether a corpse held the item, so a rate is multiplied by the item's average classic-db stack size. Coin per kill blends the same way, with 20 kills.
 - Only a mob's own drops blend. Its shared loot tables (world drops) keep their classic-db rates, as do containers that open into their contents. A change under 1% of the classic-db count is left out.
 - Mobs classic-db does not know count once players recorded at least 20 kills, with Forever's rates alone. Mobs pfQuest has no spawns for use forever-db's map spots.
-- Zones new in Forever (Zephras Isle, Riverglades, Shen'dralas, and Mount Hyjal, which Classic did not use) come from forever-db's zone maps. Wowhead has no Classic map image of them, so their map shows the zone outline with the spawn points on it. Their open water uses the catches AzerothAngler recorded there alone, for the same fish as the blend, at the fishing skill AzerothAngler names, or else at the highest skill any fish caught there needs.
+- Zones new in Forever (Zephras Isle, Riverglades, Shen'dralas, and Mount Hyjal, which Classic did not use) come from forever-db's zone maps. Their open water uses the catches AzerothAngler recorded there alone, for the same fish as the blend, at the fishing skill AzerothAngler names, or else at the highest skill any fish caught there needs.
 - A loot group drops at most one row. If explicit chances exceed 100% in total, CMaNGOS shuffles the rows and makes one cumulative roll. We average over all orders: 15% and 100% become 7.5% and 92.5%. Quest items can win that roll but add no value. Zero-chance rows share any remainder, so they get nothing in an overfull group.
 - Instances are not included: pfQuest has no open-world coordinates for them.
 

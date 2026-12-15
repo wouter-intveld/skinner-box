@@ -23,8 +23,8 @@ export interface ForeverDb {
   nfac: Record<string, string>;
   /** Map spots per `c<id>` and UiMap id, as x, y pairs from 0 to 1000. */
   spz: Record<string, Record<string, number[]>>;
-  /** Zones by area id, with their UiMap id and their outline loops on that map, as x, y pairs from 0 to 1000. */
-  zbord: Record<string, { ui?: number; m?: number[][] }>;
+  /** Zones by area id, with their UiMap id. */
+  zbord: Record<string, { ui?: number }>;
   /** UiMaps: name, parent map, map type (3 is a zone). */
   umap: Record<string, [name: string, parent: number, type: number]>;
   /** About a sixth of the items have no name, quality or levels. */
@@ -64,11 +64,7 @@ export function parseForeverDb(raw: unknown): ForeverDb {
   });
   table("nfac", db.nfac, ID, text);
   table("spz", db.spz, NPC_OR_OBJECT, (v) => table("spz map", v, ID, numbers));
-  table("zbord", db.zbord, ID, (v) => {
-    const zone = record(v);
-    maybe(zone.ui, finite);
-    maybe(zone.m, (loops) => list(loops).map(numbers));
-  });
+  table("zbord", db.zbord, ID, (v) => maybe(record(v).ui, finite));
   table("umap", db.umap, ID, (v) => {
     const [name, parent, type] = list(v);
     text(name);
