@@ -1,7 +1,7 @@
 // Mobs: classic-db's creatures worth farming, blended with Forever's kill counts, and the mobs only Forever has.
 
 import type { Mob, Point } from "../../src/lib/world";
-import type { ClassicDb } from "../sources/classicDb";
+import { DEFAULT_RESPAWN, type ClassicDb } from "../sources/classicDb";
 import type { ForeverDb } from "../sources/foreverDb";
 import type { PfQuest } from "../sources/pfQuest";
 import type { Wago } from "../sources/wago";
@@ -10,9 +10,6 @@ import { MIN_KILLS, averageStacks, blend, foreverLoot, killsOf, lootCorrections 
 import { indexLoot } from "./loot";
 import { placed, type Placed } from "./placed";
 import type { ZoneIndex } from "./zones";
-
-/** The median classic-db respawn time, for mobs classic-db has no spawns for. */
-const DEFAULT_RESPAWN = 300;
 
 interface MobInput {
   classic: ClassicDb;
@@ -44,6 +41,9 @@ export function mobs({ classic, pfQuest, wago, forever }: MobInput, book: LootBo
       const own = (item: number) => !book.containers.has(item) && !shared.has(item);
       drops.loot = corrected(drops.loot, lootCorrections(book.itemCounts(drops), stacks, seen, own));
     }
+    // classic-db lacks spawns for some ordinary mobs too; enough Forever kills show that those can be farmed.
+    const missing = !classic.respawn.has(id);
+    const hasRegularSpawn = classic.regular.has(id) || (missing && killsOf(seen ?? {}) >= MIN_KILLS);
     const gold = forever.gold[id];
     drops.coin += gold?.[3] ? blend(gold[0] * gold[3], gold[3], creature.money) : creature.money;
     if (!yieldsAnything(drops)) continue;
@@ -56,6 +56,7 @@ export function mobs({ classic, pfQuest, wago, forever }: MobInput, book: LootBo
         elite: creature.elite,
         hostile: wago.hostile.has(creature.faction),
         respawn: classic.respawn.get(id) ?? DEFAULT_RESPAWN,
+        ...(!hasRegularSpawn && { unranked: true as const }),
         ...drops,
       },
       where,

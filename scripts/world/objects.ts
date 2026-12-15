@@ -1,7 +1,7 @@
 // Herb and ore nodes, and fishing pools.
 
 import type { FishingPool, GatherNode } from "../../src/lib/world";
-import type { ClassicDb } from "../sources/classicDb";
+import { DEFAULT_RESPAWN, type ClassicDb } from "../sources/classicDb";
 import type { PfQuest } from "../sources/pfQuest";
 import type { Wago } from "../sources/wago";
 import { scale, yieldsAnything, type LootBook } from "./book";
@@ -10,10 +10,16 @@ import { placed, type Placed } from "./placed";
 
 const CHEST = 3;
 const FISHING_HOLE = 25;
+/** Black Lotus: one is up per zone. classic-db does not say so; its spawns carry no pool limit. */
+const ONE_PER_ZONE = new Set([176589]);
 
 export function objects(classic: ClassicDb, pfQuest: PfQuest, wago: Wago, book: LootBook): Placed<GatherNode | FishingPool>[] {
   const loot = indexLoot(classic.loot.gameobject);
   const found: Placed<GatherNode | FishingPool>[] = [];
+  // A node classic-db does not spawn (Ooze Covered veins, second ids of a vein) borrows the timer of its namesake.
+  const byName = new Map(classic.objects.flatMap(({ id, name }) => (classic.objectRespawn.has(id) ? [[name, classic.objectRespawn.get(id)!] as const] : [])));
+  const respawnOf = (id: number, name: string) =>
+    classic.objectRespawn.get(id) ?? byName.get(name) ?? byName.get(name.replace("Ooze Covered ", "")) ?? DEFAULT_RESPAWN;
   for (const { id, name, type, data } of classic.objects) {
     const where = pfQuest.objects.get(id);
     if (!where?.size) continue;
@@ -31,7 +37,9 @@ export function objects(classic: ClassicDb, pfQuest: PfQuest, wago: Wago, book: 
     const gathering = wago.gathering.get(data[0]);
     if (type !== CHEST || !gathering) continue;
     const drops = book.roll(loot, data[1]);
-    if (yieldsAnything(drops)) found.push(placed<GatherNode>({ kind: gathering.kind, id, name, skill: gathering.skill, ...drops }, where));
+    if (!yieldsAnything(drops)) continue;
+    const limit = ONE_PER_ZONE.has(id) && { onePerZone: true as const };
+    found.push(placed<GatherNode>({ kind: gathering.kind, id, name, skill: gathering.skill, respawn: respawnOf(id, name), ...limit, ...drops }, where));
   }
   return found;
 }

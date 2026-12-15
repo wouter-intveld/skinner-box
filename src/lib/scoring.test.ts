@@ -51,7 +51,7 @@ const world: World = {
     { kind: "mob", id: 1, name: "Rich mob", level: [10, 12], elite: false, hostile: true, respawn: 1, coin: 0, zones: [[1, 10]], loot: [[100, 1]], refs: [] },
     { kind: "mob", id: 2, name: "Poor mob", level: [10, 12], elite: false, hostile: true, respawn: 1, coin: 5, zones: [[2, 10]], loot: [[200, 1]], refs: [] },
     { kind: "mob", id: 3, name: "Elite", level: [10, 12], elite: true, hostile: true, respawn: 1, coin: 0, zones: [[2, 10]], loot: [[100, 50]], refs: [] },
-    { kind: "herb", id: 4, name: "Herb", skill: 50, coin: 0, zones: [[2, 1]], loot: [[100, 1]], refs: [] },
+    { kind: "herb", id: 4, respawn: 1, name: "Herb", skill: 50, coin: 0, zones: [[2, 1]], loot: [[100, 1]], refs: [] },
   ],
 };
 const prices = new Map<number, MarketPrice>([[100, { ask: 100, sold24: 100, vol24: 24 * 1000 }]]);
@@ -66,7 +66,24 @@ test("ranks zones by gold per hour from the sources a player can farm", () => {
   expect(ranked[1].goldPerHour).toBeCloseTo(60 * (5 + 1));
 });
 
-test("kills per hour stop at what the spawns allow, and only for mobs", () => {
+test("sources weigh by respawns per hour, and a one-per-zone node counts once however many positions it has", () => {
+  const herb = (id: number, respawn: number, spawns: number, coin: number, onePerZone?: true): Source => ({
+    kind: "herb", id, name: "h", skill: 1, respawn, coin, zones: [[1, spawns]], loot: [], refs: [], ...(onePerZone && { onePerZone }),
+  });
+  const herbs = { ...settings, kind: "herb" as const };
+  const coin = (sources: Source[]) => zoneYields({ ...world, sources }, herbs)[0].coinPerAction;
+  // 10 common nodes respawn 120 times an hour; 10 slow ones 10 times.
+  expect(coin([herb(1, 300, 10, 0), herb(2, 3600, 10, 130)])).toBeCloseTo(10);
+  // One lotus an hour next to 120 common nodes.
+  expect(coin([herb(1, 300, 10, 0), herb(2, 3600, 10, 121, true)])).toBeCloseTo(1);
+});
+
+test("rankings leave out mobs without a regular spawn", () => {
+  const summoned: World = { ...world, sources: [{ ...world.sources[0], unranked: true } as Source] };
+  expect(zoneYields(summoned, settings)).toEqual([]);
+});
+
+test("kills per hour stop at what the spawns allow", () => {
   // One spawn that respawns every 450 s allows 8 kills an hour, below the rate of 60.
   const slowMob = (spawns: number): Source => ({
     kind: "mob", id: 1, name: "Rich mob", level: [10, 12], elite: false, hostile: true, respawn: 450, coin: 0,

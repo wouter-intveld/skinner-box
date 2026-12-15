@@ -1,4 +1,4 @@
-import { catchChance, respawnsPerHour, type Rates } from "./scoring";
+import { availability, catchChance, respawnsPerHour, type Rates } from "./scoring";
 import type { Source, World, Zone } from "./world";
 
 export interface TargetSource {
@@ -18,7 +18,7 @@ export interface TargetZone {
   /** Expected target items per hour, each source at the rate of its kind. */
   perHour: number;
   sources: TargetSource[];
-  /** The zone's mob spawns respawn too slowly for the kill rate, so mobs count at fewer kills per hour. */
+  /** Some spawns respawn too slowly for the rate of their kind, so they count at fewer actions per hour. */
   respawnLimited: boolean;
 }
 
@@ -34,7 +34,7 @@ export function mobZones(world: World, mobId: number, rates: Rates): TargetZone[
     .flatMap(([id, spawns]) => {
       const zone = zoneById.get(id);
       if (!zone) return [];
-      const kills = Math.min(rates.mob, respawnsPerHour([{ source: mob, spawns }]));
+      const kills = Math.min(rates.mob, availability({ source: mob, spawns }));
       const sources = [{ source: mob, spawns, catches: 1, perAction: 1 }];
       return [{ zone, spawns, actionsPerHour: kills, perHour: kills, sources, respawnLimited: kills < rates.mob }];
     })
@@ -83,7 +83,9 @@ export function fishingNeeded(world: World, found: ItemSource[], fishing: number
   return needs.length > 0 && lowest > fishing ? lowest : undefined;
 }
 
-/** Open water counts per cast at the fishing skill's catch chance; pools need the fishing skill of their zone, as in `zoneYields`. */
+const isUnranked = ({ source }: ItemSource) => source.kind === "mob" && source.unranked === true;
+
+/** Mobs without a regular spawn count only for an item nothing else yields. Open water counts per cast at the fishing skill's catch chance; pools need the fishing skill of their zone, as in `zoneYields`. */
 export function targetZones(
   world: World,
   found: ItemSource[],
@@ -94,7 +96,10 @@ export function targetZones(
 ): TargetZone[] {
   const fishingOf = new Map(world.zones.map((z) => [z.id, z.fishing ?? 0]));
   const byZone = new Map<number, TargetSource[]>();
-  for (const { source, perAction: perCatch } of found) {
+  const onlyUnranked = found.every(isUnranked);
+  for (const candidate of found) {
+    const { source, perAction: perCatch } = candidate;
+    if (isUnranked(candidate) && !onlyUnranked) continue;
     if (source.kind === "mob" && !includeMobs) continue;
     const catches = source.kind === "fish" ? catchChance(fishing, source.skill) : 1;
     const perAction = catches * perCatch;
@@ -112,13 +117,22 @@ export function targetZones(
     const sources = byZone.get(zone.id);
     if (!sources) continue;
     const spawns = sources.reduce((sum, s) => sum + s.spawns, 0);
-    const mobs = sources.filter((s) => s.source.kind === "mob");
-    const kills = mobs.length ? Math.min(rates.mob, respawnsPerHour(mobs)) : rates.mob;
-    const rate = (s: TargetSource) => (s.source.kind === "mob" ? kills : rates[s.source.kind]);
-    const actionsPerHour = sources.reduce((sum, s) => sum + s.spawns * rate(s), 0) / spawns;
-    const perHour = sources.reduce((sum, s) => sum + s.spawns * s.perAction * rate(s), 0) / spawns;
-    sources.sort((a, b) => b.spawns * b.perAction - a.spawns * a.perAction);
-    results.push({ zone, spawns, actionsPerHour, perHour, sources, respawnLimited: kills < rates.mob });
+    // Sources of one kind weigh by how often they respawn; kinds share the hour by their number of spawns.
+    const kinds = [...new Set(sources.map((s) => s.source.kind))].map((kind) => {
+      const same = sources.filter((s) => s.source.kind === kind);
+      const actions = Math.min(rates[kind], respawnsPerHour(same) ?? Infinity);
+      const available = same.reduce((sum, s) => sum + availability(s), 0);
+      return {
+        share: same.reduce((sum, s) => sum + s.spawns, 0) / spawns,
+        actions,
+        perAction: same.reduce((sum, s) => sum + availability(s) * s.perAction, 0) / available,
+        limited: actions < rates[kind],
+      };
+    });
+    const actionsPerHour = kinds.reduce((sum, k) => sum + k.share * k.actions, 0);
+    const perHour = kinds.reduce((sum, k) => sum + k.share * k.actions * k.perAction, 0);
+    sources.sort((a, b) => availability(b) * b.perAction - availability(a) * a.perAction);
+    results.push({ zone, spawns, actionsPerHour, perHour, sources, respawnLimited: kinds.some((k) => k.limited) });
   }
   const key = (z: TargetZone) => (sort === "spawns" ? z.spawns : z.perHour);
   return results.sort((a, b) => key(b) - key(a) || b.perHour - a.perHour);

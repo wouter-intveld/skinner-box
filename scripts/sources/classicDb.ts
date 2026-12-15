@@ -8,6 +8,10 @@ import { rows, type Row } from "./sql";
 export const DUMP = "ClassicDB_1_12_1_z2815";
 const URL = `https://raw.githubusercontent.com/cmangos/classic-db/master/Full_DB/${DUMP}.sql.gz`;
 
+/** The median classic-db respawn time, for spawns without a known one. */
+export const DEFAULT_RESPAWN = 300;
+
+const DAY_MINUTES = 1440;
 const ITEM_FLAG_OPENABLE = 4;
 const BIND_ON_PICKUP = 1;
 const QUEST_ITEM = 4;
@@ -49,8 +53,12 @@ export interface ClassicDb {
   /** Containers that open without a key, with the coin inside. */
   openable: { id: number; minMoney: number; maxMoney: number }[];
   creatures: Creature[];
-  /** Average seconds before a killed creature comes back, for creatures with spawns. */
+  /** Seconds before a creature comes back, for creatures with spawns. */
   respawn: Map<number, number>;
+  /** Creatures with a spawn outside game events. */
+  regular: Set<number>;
+  /** Seconds before an object comes back, for objects with spawns. */
+  objectRespawn: Map<number, number>;
   objects: GameObject[];
   /** Fishing skill per area. */
   fishingSkill: Map<number, number>;
@@ -68,6 +76,29 @@ const lootRows = (sql: string, table: string): LootRow[] =>
     max: Number(r.maxcount),
     condition: Number(r.condition_id),
   }));
+
+/** Creatures with a spawn that is there every day: one tied to nights counts, one tied to a holiday, an invasion or the AQ war does not. */
+export function regularCreatures(sql: string, entries: Map<number, number[]>): Set<number> {
+  const occasional = new Set(
+    rows(sql, "game_event", ["entry", "occurence", "linkedTo"])
+      .filter((e) => Number(e.occurence) !== DAY_MINUTES || Number(e.linkedTo) !== 0)
+      .map((e) => Number(e.entry)),
+  );
+  // A negative event removes the spawn while it lasts, so that spawn is regular.
+  const tied = new Set(
+    rows(sql, "game_event_creature", ["guid", "event"]).filter((r) => occasional.has(Number(r.event))).map((r) => Number(r.guid)),
+  );
+  // Groups that depend on a world state spawn only during the war efforts and quest events that set it.
+  const conditional = new Set(
+    spawnGroups(sql, "creature").filter((g) => Number(g.WorldState) || Number(g.WorldStateExpression)).map((g) => Number(g.Id)),
+  );
+  for (const r of rows(sql, "spawn_group_spawn", ["Id", "Guid"])) if (conditional.has(Number(r.Id))) tied.add(Number(r.Guid));
+  return new Set(
+    rows(sql, "creature", ["guid", "id"]).flatMap((r) =>
+      tied.has(Number(r.guid)) ? [] : Number(r.id) ? [Number(r.id)] : (entries.get(Number(r.guid)) ?? []),
+    ),
+  );
+}
 
 function itemOf(t: Row): Item {
   const n = (column: string) => Number(t[column]);
@@ -97,18 +128,46 @@ function itemOf(t: Row): Item {
   };
 }
 
-function respawnTimes(sql: string): Map<number, number> {
-  const sums = new Map<number, [total: number, spawns: number]>();
-  for (const r of rows(sql, "creature", ["id", "spawntimesecsmin", "spawntimesecsmax"])) {
+type Spawned = "creature" | "gameobject";
+const GROUP_TYPE: Record<Spawned, number> = { creature: 0, gameobject: 1 };
+
+/** Spawn groups of one type: creature and object guids overlap, so the two are never mixed. */
+const spawnGroups = (sql: string, table: Spawned) =>
+  rows(sql, "spawn_group", ["Id", "Type", "WorldState", "WorldStateExpression"]).filter((g) => Number(g.Type) === GROUP_TYPE[table]);
+
+/** Entries per spawn guid, for spawns that name none themselves and pick one of these. */
+export function spawnEntries(sql: string, table: Spawned): Map<number, number[]> {
+  const entries = new Map<number, Set<number>>();
+  const add = (guid: number, entry: number) => entries.set(guid, (entries.get(guid) ?? new Set()).add(entry));
+  for (const r of rows(sql, `${table}_spawn_entry`, ["guid", "entry"])) add(Number(r.guid), Number(r.entry));
+  const members = new Map(spawnGroups(sql, table).map((g): [number, number[]] => [Number(g.Id), []]));
+  for (const r of rows(sql, "spawn_group_entry", ["Id", "Entry"])) members.get(Number(r.Id))?.push(Number(r.Entry));
+  for (const r of rows(sql, "spawn_group_spawn", ["Id", "Guid"])) for (const entry of members.get(Number(r.Id)) ?? []) add(Number(r.Guid), entry);
+  return new Map([...entries].map(([guid, found]) => [guid, [...found]]));
+}
+
+/**
+ * Averages respawns per hour, not seconds, so one spawn with a timer of days does not hide the others. A spawn that
+ * picks one of several entries counts for each with its share.
+ */
+export function respawnTimes(sql: string, table: Spawned, entries: Map<number, number[]>): Map<number, number> {
+  const rates = new Map<number, number[]>();
+  for (const r of rows(sql, table, ["guid", "id", "spawntimesecsmin", "spawntimesecsmax"])) {
     const seconds = (Number(r.spawntimesecsmin) + Number(r.spawntimesecsmax)) / 2;
-    if (!(seconds > 0)) continue;
-    const [total, spawns] = sums.get(Number(r.id)) ?? [0, 0];
-    sums.set(Number(r.id), [total + seconds, spawns + 1]);
+    const ids = Number(r.id) ? [Number(r.id)] : (entries.get(Number(r.guid)) ?? []);
+    for (const id of ids) {
+      const known = rates.get(id) ?? [];
+      if (seconds > 0) known.push(1 / (seconds * ids.length));
+      rates.set(id, known);
+    }
   }
-  return new Map([...sums].map(([id, [total, spawns]]) => [id, Math.round(total / spawns)]));
+  return new Map(
+    [...rates].map(([id, list]) => [id, list.length ? Math.round(list.length / list.reduce((sum, n) => sum + n, 0)) : DEFAULT_RESPAWN]),
+  );
 }
 
 export function parseClassicDb(sql: string): ClassicDb {
+  const creatureSpawns = spawnEntries(sql, "creature");
   const items = rows(sql, "item_template", ITEM_COLUMNS);
   return {
     loot: Object.fromEntries(LOOT_TABLES.map((t) => [t, lootRows(sql, `${t}_loot_template`)])) as ClassicDb["loot"],
@@ -125,7 +184,9 @@ export function parseClassicDb(sql: string): ClassicDb {
       level: [Number(t.MinLevel), Number(t.MaxLevel)],
       elite: Number(t.Rank) > 0,
     })),
-    respawn: respawnTimes(sql),
+    respawn: respawnTimes(sql, "creature", creatureSpawns),
+    regular: regularCreatures(sql, creatureSpawns),
+    objectRespawn: respawnTimes(sql, "gameobject", spawnEntries(sql, "gameobject")),
     objects: rows(sql, "gameobject_template", OBJECT_COLUMNS).map((t) => ({
       id: Number(t.entry),
       name: String(t.name),

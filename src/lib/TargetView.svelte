@@ -175,7 +175,10 @@
             <small>Drops are random: an average, not a guarantee.</small>
           {/if}
           {#if detail.respawnLimited}
-            <small>Respawn-limited: the mobs here respawn too slowly for {rates.mob} kills per hour.</small>
+            <small>Respawn-limited: spawns here come back too slowly for your full rate.</small>
+          {/if}
+          {#if mob?.unranked}
+            <small>No regular spawn is known for this mob, so zone rankings leave it out.</small>
           {/if}
         </p>
         <h3>Zones · {zones.length}</h3>

@@ -24,7 +24,9 @@ const sources: Sources = {
     openable: [],
     creatures: [{ id: 100, name: "Wolf", faction: 1, lootId: 100, money: 10, level: [5, 6], elite: false }],
     respawn: new Map([[100, 120]]),
+    regular: new Set([100]),
     objects: [],
+    objectRespawn: new Map(),
     fishingSkill: new Map(),
   },
   pfQuest: {
@@ -83,4 +85,16 @@ test("a creature only Forever has gets Forever's rates, items and zone, with the
 test("an item no source describes stops the build", () => {
   const undescribed: Sources = { ...sources, forever: { ...sources.forever, item: {} } };
   expect(() => build(undescribed)).toThrow(`item ${FEATHER} drops, but neither`);
+});
+
+test("a creature without a regular spawn is unranked, unless Forever players killed one classic-db does not place", () => {
+  const unranked = (classic: Partial<Sources["classic"]>, kills: number) => {
+    const { world } = build({ ...sources, classic: { ...sources.classic, regular: new Set(), ...classic }, forever: { ...sources.forever, seen: { c100: { [PELT]: [kills, kills] } } } });
+    return (world.sources.find((s) => s.id === 100) as Mob).unranked ?? false;
+  };
+  const unplaced = { respawn: new Map<number, number>() };
+  expect(unranked(unplaced, 5)).toBe(true);
+  expect(unranked(unplaced, 80)).toBe(false);
+  // Its only spawn belongs to an event, so kills during the event do not make it regular.
+  expect(unranked({}, 80)).toBe(true);
 });

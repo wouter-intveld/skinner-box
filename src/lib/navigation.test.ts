@@ -23,7 +23,7 @@ test("a zone from the search pins it for the kind on screen, widening mob levels
     sources: [
       mob(7443),
       { ...mob(9), zones: [[16, 3]], level: [20, 22] },
-      { kind: "herb", id: 1, name: "Silverleaf", skill: 1, coin: 0, zones: [[16, 2]], loot: [], refs: [] },
+      { kind: "herb", id: 1, respawn: 1, name: "Silverleaf", skill: 1, coin: 0, zones: [[16, 2]], loot: [], refs: [] },
     ],
   };
   const ranked = parseFarmQuery(RANKED)!.view as RankedView;

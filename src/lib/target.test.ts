@@ -31,7 +31,7 @@ const world: World = {
     mob(1, [[1, 40]], [[ITEM, 0.01]]),
     mob(2, [[2, 5]], [], [[9, 1]]),
     mob(3, [[1, 10], [3, 7]], [[200, 1]]),
-    { kind: "herb", id: 4, name: "herb", skill: 1, coin: 0, zones: [[3, 2]], loot: [[ITEM, 1]], refs: [] },
+    { kind: "herb", id: 4, respawn: 1, name: "herb", skill: 1, coin: 0, zones: [[3, 2]], loot: [[ITEM, 1]], refs: [] },
   ],
 };
 
@@ -136,4 +136,14 @@ test("open water counts per cast at the catch chance of the fishing skill", () =
     ["Shallows", ["Eel school"]],
     ["Steppes", ["Eel school", "Steppes water"]],
   ]);
+});
+
+test("a mob without a regular spawn counts only for an item nothing else yields", () => {
+  const summoned = { ...mob(9, [[3, 1]], [[ITEM, 1]]), unranked: true } as Source;
+  const zonesOf = (sources: Source[]) => {
+    const w: World = { ...world, sources };
+    return targetZones(w, itemSources(w, ITEM), "rate", true, ONE_PER_HOUR, FISHING).map((z) => z.zone.id);
+  };
+  expect(zonesOf([summoned, mob(1, [[1, 4]], [[ITEM, 0.1]])])).toEqual([1]);
+  expect(zonesOf([summoned])).toEqual([3]);
 });

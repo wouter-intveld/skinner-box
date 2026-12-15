@@ -90,7 +90,7 @@ export function withKind(view: RankedView, kind: SourceKind, prefs: Prefs): Rank
  */
 export function zoneView(from: RankedView, zone: number, world: World, prefs: Prefs): RankedView | undefined {
   const ranks = (view: RankedView) => zoneYields(world, view.filter).some((y) => y.zone.id === zone);
-  const mobs = world.sources.filter((s): s is Mob => s.kind === "mob" && s.zones.some(([id]) => id === zone));
+  const mobs = world.sources.filter((s): s is Mob => s.kind === "mob" && !s.unranked && s.zones.some(([id]) => id === zone));
   const widened = (view: RankedView): RankedView | undefined => {
     if (!mobs.length) return undefined;
     const filter = editFilter(view.filter, {

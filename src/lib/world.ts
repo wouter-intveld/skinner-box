@@ -28,13 +28,19 @@ export interface Mob extends SourceBase {
   level: [min: number, max: number];
   elite: boolean;
   hostile: boolean;
-  /** Average seconds before a killed spawn of this mob comes back. */
+  /** Seconds before a killed spawn comes back, from the average respawns per hour of its classic-db spawns. */
   respawn: number;
+  /** No regular spawn is known (event and summoned mobs), so rankings leave it out. */
+  unranked?: true;
 }
 
 export interface GatherNode extends SourceBase {
   kind: "herb" | "ore";
   skill: number;
+  /** Seconds before a gathered node comes back, averaged as for mobs. */
+  respawn: number;
+  /** Only one node is up in a zone at a time, however many positions it can take. */
+  onePerZone?: true;
 }
 
 /** Open water in one area (a zone or a subzone). Loot is per catch; `zones` holds the parent zone with one spawn. */
