@@ -1,5 +1,7 @@
 .git
 .worktrees
+.omo
+.cache
 node_modules
 dist
 public/data
