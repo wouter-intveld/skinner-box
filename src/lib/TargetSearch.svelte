@@ -3,13 +3,21 @@
   import { describeSource } from "./format";
   import type { Target } from "./target";
   import { UNKNOWN_ICON } from "./urls";
-  import { QUALITY_COLORS, type Mob, type World } from "./world";
+  import { QUALITY_COLORS, type Mob, type World, type Zone } from "./world";
 
-  let { world, icons, onselect }: { world: World; icons: Map<number, string>; onselect: (target: Target) => void } = $props();
+  let {
+    world,
+    icons,
+    onselect,
+    onzone,
+  }: { world: World; icons: Map<number, string>; onselect: (target: Target) => void; onzone: (zone: number) => void } = $props();
 
   type Entry =
     | { target: Target & { kind: "item" }; name: string; lower: string; color: string }
-    | { target: Target & { kind: "mob" }; name: string; lower: string; color: string; mob: Mob };
+    | { target: Target & { kind: "mob" }; name: string; lower: string; color: string; mob: Mob }
+    | { zone: Zone; name: string; lower: string; color: string };
+
+  const keyOf = (entry: Entry) => ("zone" in entry ? `zone:${entry.zone.id}` : `${entry.target.kind}:${entry.target.id}`);
 
   const MAX_RESULTS = 8;
   let query = $state("");
@@ -17,6 +25,7 @@
   let open = $state(false);
 
   const catalog: Entry[] = $derived([
+    ...world.zones.map((zone) => ({ zone, name: zone.name, lower: zone.name.toLowerCase(), color: "var(--text)" })),
     ...Object.entries(world.items).map(([id, item]) => ({
       target: { kind: "item" as const, id: Number(id) },
       name: item.name,
@@ -43,7 +52,8 @@
   });
 
   function choose(entry: Entry) {
-    onselect(entry.target);
+    if ("zone" in entry) onzone(entry.zone.id);
+    else onselect(entry.target);
     query = "";
     open = false;
   }
@@ -61,7 +71,7 @@
 <div class="search">
   <input
     type="search"
-    placeholder="Search for an item or mob…"
+    placeholder="Search for an item, mob or zone…"
     bind:value={query}
     oninput={() => {
       open = true;
@@ -77,7 +87,7 @@
   />
   {#if open && results.length}
     <ul id="target-results" role="listbox">
-      {#each results as r, i (`${r.target.kind}:${r.target.id}`)}
+      {#each results as r, i (keyOf(r))}
         <li role="option" aria-selected={i === active}>
           <button
             class:active={i === active}
@@ -87,11 +97,13 @@
           >
             {#if "mob" in r}
               <span class="pin"><Pin source={r.mob} /></span>
+            {:else if "zone" in r}
+              <span class="zone-mark"></span>
             {:else}
               <img src={icons.get(r.target.id) ?? UNKNOWN_ICON} alt="" />
             {/if}
             <span class="name" style:color={r.color}>{r.name}</span>
-            <span class="kind">{"mob" in r ? `Mob · ${describeSource(r.mob)}` : "Item"}</span>
+            <span class="kind">{"mob" in r ? `Mob · ${describeSource(r.mob)}` : "zone" in r ? (r.zone.outline ? "Zone · new in Forever" : "Zone") : "Item"}</span>
           </button>
         </li>
       {/each}
@@ -157,6 +169,14 @@
     width: 14px;
     height: 14px;
     margin: 0 3px;
+  }
+  .zone-mark {
+    width: 18px;
+    height: 14px;
+    margin: 0 1px;
+    border: 2px solid var(--gold);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--gold) 15%, transparent);
   }
   .name {
     flex: 1;

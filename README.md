@@ -103,6 +103,8 @@ Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses a
 - A loot group drops at most one row. If explicit chances exceed 100% in total, CMaNGOS shuffles the rows and makes one cumulative roll. We average over all orders: 15% and 100% become 7.5% and 92.5%. Quest items can win that roll but add no value. Zero-chance rows share any remainder, so they get nothing in an overfull group.
 - Instances are not included: pfQuest has no open-world coordinates for them.
 
+The search finds items, mobs and zones. A zone opens in the ranking for the kind of farm on screen when the zone has it under the current filters. On the mob ranking, a zone whose mobs are all outside the levels on screen widens the levels to its mobs. Otherwise the zone opens for the first other kind it has, and as a last resort for its mobs at widened levels. Widened levels are not saved.
+
 ### Fishing
 
 - **Open water** (`kind=fish`) is scored per cast. Fishing loot belongs to an area: a zone, or a subzone such as a coast with its own loot. A cast below the area's fishing skill catches nothing; at or above it, (skill − area skill + 5) % of casts catch something, and every cast catches from 95 points above the area's skill. A subzone without its own skill uses its zone's.

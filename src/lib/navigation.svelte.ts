@@ -10,9 +10,10 @@ import {
   type FarmView,
   type RankedView,
 } from "./farmView";
-import { parseSettings, skillLimit, type Prefs } from "./prefs";
+import { KINDS, LIMITS, parseSettings, skillLimit, type Prefs } from "./prefs";
+import { zoneYields } from "./scoring";
 import type { Target } from "./target";
-import type { SourceKind, World } from "./world";
+import type { Mob, SourceKind, World } from "./world";
 
 export type TargetFarmView = Exclude<FarmView, { view: "ranked" }>;
 
@@ -81,6 +82,33 @@ export function withKind(view: RankedView, kind: SourceKind, prefs: Prefs): Rank
   const current = f.kind === "mob" ? { minLevel: f.minLevel, maxLevel: f.maxLevel, elites: f.elites } : { skill: f.skill };
   const filter = forKind({ ...rankedView(prefs.settings).filter, ...current }, kind);
   return withRank({ view: "ranked", filter, zone: null }, rankMode(view));
+}
+
+/**
+ * The ranking a zone chosen in the search opens, pinned to that zone. The kind on screen comes first; for mobs outside
+ * the levels on screen, the levels widen to the zone's mobs. Then the other kinds as filtered, then the widened mobs.
+ */
+export function zoneView(from: RankedView, zone: number, world: World, prefs: Prefs): RankedView | undefined {
+  const ranks = (view: RankedView) => zoneYields(world, view.filter).some((y) => y.zone.id === zone);
+  const mobs = world.sources.filter((s): s is Mob => s.kind === "mob" && s.zones.some(([id]) => id === zone));
+  const widened = (view: RankedView): RankedView | undefined => {
+    if (!mobs.length) return undefined;
+    const filter = editFilter(view.filter, {
+      minLevel: Math.max(LIMITS.level.min, Math.min(...mobs.map((m) => m.level[0]))),
+      maxLevel: Math.min(LIMITS.level.max, Math.max(...mobs.map((m) => m.level[1]))),
+      elites: view.filter.elites || mobs.every((m) => m.elite),
+    });
+    return filter && { ...view, filter };
+  };
+  const kinds = [from.filter.kind, ...KINDS.filter((k) => k !== from.filter.kind)];
+  const candidates = [
+    withKind(from, kinds[0], prefs),
+    ...(from.filter.kind === "mob" ? [widened(from)] : []),
+    ...kinds.slice(1).map((kind) => withKind(from, kind, prefs)),
+    widened(withKind(from, "mob", prefs)),
+  ];
+  const view = candidates.find((v) => v !== undefined && ranks(v));
+  return view && { ...view, zone };
 }
 
 /** Undefined while an edit is out of range or reverses the levels, so half-typed input never reaches a link. */

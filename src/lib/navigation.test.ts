@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { encodeFarmQuery, parseFarmQuery, withRank, type FarmView, type RankedView } from "./farmView";
-import { Navigation, browserHistory, editFilter, fitsSaved, targetView, withKind, type HistoryPort } from "./navigation.svelte";
+import { Navigation, browserHistory, editFilter, fitsSaved, targetView, withKind, zoneView, type HistoryPort } from "./navigation.svelte";
 import { parsePrefs, type Prefs } from "./prefs";
 import { mob } from "./testFixtures";
 import type { Item, World } from "./world";
@@ -16,6 +16,29 @@ const world: World = {
 };
 
 const RANKED = "?kind=mob&min=50&max=60&elites=0";
+
+test("a zone from the search pins it for the kind on screen, widening mob levels before switching kind", () => {
+  const zones: World = {
+    ...world,
+    sources: [
+      mob(7443),
+      { ...mob(9), zones: [[16, 3]], level: [20, 22] },
+      { kind: "herb", id: 1, name: "Silverleaf", skill: 1, coin: 0, zones: [[16, 2]], loot: [], refs: [] },
+    ],
+  };
+  const ranked = parseFarmQuery(RANKED)!.view as RankedView;
+  const prefs = parsePrefs(null);
+  expect(zoneView(ranked, 618, zones, prefs)).toEqual({ ...ranked, zone: 618 });
+  // Azshara's mob is below the levels on screen: on the mob ranking the levels widen to it.
+  expect(zoneView(ranked, 16, zones, prefs)).toMatchObject({ filter: { kind: "mob", minLevel: 20, maxLevel: 22 }, zone: 16 });
+  // From the ore ranking, which Azshara lacks, its herbs open, since its mob is outside the levels.
+  const ore = withKind(ranked, "ore", prefs);
+  expect(zoneView(ore, 16, zones, prefs)).toMatchObject({ filter: { kind: "herb" }, zone: 16 });
+  // Without the herb, the ore ranking falls back to Azshara's mob with widened levels.
+  const mobOnly: World = { ...zones, sources: zones.sources.slice(0, 2) };
+  expect(zoneView(ore, 16, mobOnly, prefs)).toMatchObject({ filter: { kind: "mob", minLevel: 20, maxLevel: 22 }, zone: 16 });
+  expect(zoneView(ranked, 99, zones, prefs)).toBeUndefined();
+});
 const ITEM = "?item=2589&sort=spawns&mobs=0";
 const MOB = "?mob=7443";
 

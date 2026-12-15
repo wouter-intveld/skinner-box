@@ -30,7 +30,7 @@
   import { FavoriteList, browserFavorites, setFavorites } from "./lib/favorites.svelte";
   import { encodeFarmQuery, rankMode, withRank, type FarmFilter, type FarmNotice } from "./lib/farmView";
   import { market } from "./lib/market.svelte";
-  import { Navigation, browserHistory, editFilter, targetView, withKind } from "./lib/navigation.svelte";
+  import { Navigation, browserHistory, editFilter, targetView, withKind, zoneView } from "./lib/navigation.svelte";
   import { KIND_TEXT, formatPercent } from "./lib/format";
   import { DEFAULT_MARKET, KINDS, LIMITS, skillLimit } from "./lib/prefs";
   import { validMarketKey } from "./lib/prices";
@@ -222,6 +222,17 @@
     nav.go(next);
   }
 
+  // A zone from the search leaves a target farm and opens the ranking with the zone pinned. Widened levels stay on screen only.
+  function chooseZone(zone: number) {
+    if (!world || !view) return;
+    const from = view.view === "ranked" ? view : nav.back;
+    const next = zoneView(from, zone, world, saved());
+    if (!next) return;
+    if (view.view !== "ranked") saveTarget(null);
+    if (next.filter.kind !== from.filter.kind) saveKind(next.filter.kind);
+    nav.go(next);
+  }
+
   function backToZones() {
     nav.go(nav.backFrom(saveTarget(null)));
   }
@@ -293,7 +304,7 @@
   </div>
   {#if world}
     <div class="find">
-      {#if book}<TargetSearch {world} icons={book.icons} onselect={chooseTarget} />{/if}
+      {#if book}<TargetSearch {world} icons={book.icons} onselect={chooseTarget} onzone={chooseZone} />{/if}
       <FavoritesMenu {favorites} {world} ongo={(next) => nav.go(next)} />
     </div>
   {/if}
