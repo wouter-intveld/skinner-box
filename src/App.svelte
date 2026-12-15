@@ -48,7 +48,7 @@
   import { createMinutesField } from "./lib/minutesField.svelte";
   import { SESSION_PRESETS, forSession, formatCount } from "./lib/session";
   import { createSettings } from "./lib/settings.svelte";
-  import { includesMobs, itemSources, type Target } from "./lib/target";
+  import { itemFarm, itemSources, type Target } from "./lib/target";
   import { viewActions } from "./lib/viewActions";
   import { sourceKey, type SourceKind, type World } from "./lib/world";
 
@@ -142,13 +142,12 @@
   const text = $derived(filter && KIND_TEXT[filter.kind]);
   // An item's sources depend only on its id, so sorting, pinning a zone or toggling mobs reuses them.
   const itemId = $derived(view?.view === "item" ? view.id : undefined);
-  const found = $derived(world && itemId !== undefined ? itemSources(world, itemId) : []);
+  const found = $derived(world && itemId !== undefined ? itemSources(world, itemId) : undefined);
+  const farm = $derived(found && view?.view === "item" ? itemFarm(found, view.mobs) : undefined);
   // One rate per kind the view farms: an item view shows each kind of source that yields the item.
   const rateKinds: SourceKind[] = $derived.by(() => {
     if (!view || view.view === "ranked") return filter ? [filter.kind] : [];
-    if (view.view === "mob" || !world) return ["mob"];
-    const mobs = includesMobs(found, view.mobs);
-    return KINDS.filter((k) => (k !== "mob" || mobs) && found.some((s) => s.source.kind === k));
+    return farm?.kinds ?? ["mob"];
   });
   const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1);
 
@@ -435,13 +434,12 @@
   <main>
     <TargetView
       {world}
-      {found}
+      {farm}
       {book}
       houses={loaded?.houses ?? []}
       {view}
       back={nav.back}
       rates={live.rates}
-      fishing={nav.back.filter.skill}
       sessionMinutes={minutes}
       {targetHref}
       ongo={(next) => nav.go(next)}

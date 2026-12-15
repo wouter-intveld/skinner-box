@@ -1,5 +1,6 @@
+import { KINDS } from "./prefs";
 import { availability, fishingSkill, placements, respawnsPerHour, type Placement, type Rates } from "./scoring";
-import type { Source, World, Zone } from "./world";
+import type { Source, SourceKind, World, Zone } from "./world";
 
 export interface TargetSource extends Placement {
   /** Expected number of the target item per kill, gather, cast or pool. */
@@ -49,9 +50,6 @@ function expectedCount(source: Source, item: number, tables: Map<number, number>
   return n;
 }
 
-/** Mobs count when asked for, or when nothing else yields the item. */
-export const includesMobs = (found: ItemSource[], include: boolean) => include || found.every((s) => s.source.kind === "mob");
-
 /** Every mob, node, fishing area and pool that can yield the item, with the expected count per action. */
 export function itemSources(world: World, item: number): ItemSource[] {
   const tables = new Map<number, number>();
@@ -65,6 +63,25 @@ export function itemSources(world: World, item: number): ItemSource[] {
     if (units > 0) found.push({ source, units });
   }
   return found;
+}
+
+/** The part of an item's sources its farm counts, which also decides the controls the farm needs. */
+export interface ItemFarm {
+  sources: ItemSource[];
+  /** Kinds among `sources`, each farmed at its own rate. */
+  kinds: SourceKind[];
+  /** Whether including mobs is a choice, because something else yields the item too. */
+  mobsOptional: boolean;
+}
+
+/** Mobs count when asked for or when nothing else yields the item, and those without a regular spawn only for an item nothing else yields. */
+export function itemFarm(found: ItemSource[], includeMobs: boolean): ItemFarm {
+  const mobsOptional = found.some(({ source }) => source.kind !== "mob");
+  const onlyUnranked = found.every(({ source }) => source.kind === "mob" && source.unranked);
+  const sources = found.filter(
+    ({ source }) => source.kind !== "mob" || ((includeMobs || !mobsOptional) && (onlyUnranked || !source.unranked)),
+  );
+  return { sources, kinds: KINDS.filter((kind) => sources.some((s) => s.source.kind === kind)), mobsOptional };
 }
 
 /**
@@ -83,20 +100,15 @@ export function fishingNeeded(world: World, found: ItemSource[], fishing: number
   return needs.length > 0 && lowest > fishing ? lowest : undefined;
 }
 
-const isUnranked = ({ source }: ItemSource) => source.kind === "mob" && source.unranked === true;
-
-/** Mobs without a regular spawn count only for an item nothing else yields. Open water counts per cast at the fishing skill's catch chance. */
+/** The zones of an item farm's `sources`. Open water counts per cast at the fishing skill's catch chance. */
 export function targetZones(
   world: World,
-  found: ItemSource[],
+  farmed: ItemSource[],
   sort: TargetSort,
-  includeMobs: boolean,
   rates: Rates,
   fishing: number,
 ): TargetZone[] {
-  const onlyUnranked = found.every(isUnranked);
-  const counted = found.filter((s) => (onlyUnranked || !isUnranked(s)) && (includeMobs || s.source.kind !== "mob"));
-  const units = new Map(counted.map((s) => [s.source, s.units]));
+  const units = new Map(farmed.map((s) => [s.source, s.units]));
   const byZone = placements(world, units.keys(), fishing);
 
   const results: TargetZone[] = [];

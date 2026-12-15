@@ -16,19 +16,18 @@
   import type { PriceBook } from "./prices";
   import { itemYields, sourceLoot, sourceValuer, type Rates } from "./scoring";
   import { forSession, formatCount } from "./session";
-  import { fishingNeeded, includesMobs, mobZones, targetZones, type ItemSource, type Target, type TargetSort } from "./target";
+  import { fishingNeeded, mobZones, targetZones, type ItemFarm, type Target, type TargetSort } from "./target";
   import { UNKNOWN_ICON, sourceUrl } from "./urls";
   import { QUALITY_COLORS, sourceKey, type Mob, type World } from "./world";
 
   let {
     world,
-    found,
+    farm,
     book,
     houses,
     view,
     back,
     rates,
-    fishing,
     sessionMinutes,
     targetHref,
     ongo,
@@ -39,16 +38,14 @@
     onzones,
   }: {
     world: World;
-    /** Every source of the target item, from `itemSources`; empty for a mob. */
-    found: ItemSource[];
+    /** What farming the target item counts; absent for a mob. */
+    farm: ItemFarm | undefined;
     book: PriceBook;
     houses: string[];
     view: TargetFarmView;
-    /** The ranked view Back to zones opens. */
+    /** The ranked view Back to zones opens. Its fishing skill applies here too. */
     back: RankedView;
     rates: Rates;
-    /** Fishing skill for the catch chance of open water and the pools a zone allows. */
-    fishing: number;
     /** Session length for the expected quantity; display only. */
     sessionMinutes: number;
     targetHref: (target: Target) => string;
@@ -62,10 +59,8 @@
     onzones: (zones: number[]) => void;
   } = $props();
 
-  const target: Target = $derived({ kind: view.view, id: view.id });
   const itemId = $derived(view.view === "item" ? view.id : undefined);
-  const sort: TargetSort = $derived(view.view === "item" ? view.sort : "spawns");
-  const includeMobs = $derived(view.view === "item" && view.mobs);
+  const fishing = $derived(back.filter.skill);
   let highlight: string | undefined = $state();
 
   const SHOWN_DROPS = 12;
@@ -80,16 +75,12 @@
   $effect(() => {
     if (itemId !== undefined && houses.length > 0) prices.show(houses, itemId, historyRange);
   });
-  const item = $derived(target.kind === "item" ? world.items[target.id] : undefined);
+  const item = $derived(itemId !== undefined ? world.items[itemId] : undefined);
   const mob = $derived(
-    target.kind === "mob" ? world.sources.find((s): s is Mob => s.kind === "mob" && s.id === target.id) : undefined,
+    view.view === "mob" ? world.sources.find((s): s is Mob => s.kind === "mob" && s.id === view.id) : undefined,
   );
-  // Mobs are opt-in only for items that nodes, fishing areas or pools also yield; anything else only drops from mobs.
-  const fromNodes = $derived(found.some((s) => s.source.kind !== "mob"));
   const zones = $derived(
-    target.kind === "item"
-      ? targetZones(world, found, sort, includesMobs(found, includeMobs), rates, fishing)
-      : mobZones(world, target.id, rates),
+    farm && view.view === "item" ? targetZones(world, farm.sources, view.sort, rates, fishing) : mobZones(world, view.id, rates),
   );
   $effect(() => onzones(zones.map((z) => z.zone.id)));
   const detail = $derived(zones.find((z) => z.zone.id === view.zone) ?? zones[0]);
@@ -127,7 +118,7 @@
           <h2 style:color={mob.hostile ? "#ff6060" : "#ffd100"}>{mob.name}</h2>
         </div>
       {:else if item}
-        <img src={book.icons.get(target.id) ?? UNKNOWN_ICON} alt="" />
+        <img src={book.icons.get(view.id) ?? UNKNOWN_ICON} alt="" />
         <div>
           <span class="label">Target farm</span>
           <h2 style:color={QUALITY_COLORS[item.quality]}>{item.name}</h2>
@@ -135,13 +126,14 @@
       {/if}
     </div>
     <div class="actions">
-      {#if target.kind === "item"}
+      {#if view.view === "item"}
+        {@const { sort, mobs } = view}
         <div class="toggle" role="radiogroup" aria-label="Rank zones by">
           <button role="radio" aria-checked={sort === "spawns"} class:on={sort === "spawns"} onclick={() => onsort("spawns")}>Most spawns</button>
           <button role="radio" aria-checked={sort === "rate"} class:on={sort === "rate"} onclick={() => onsort("rate")}>Most per hour</button>
         </div>
-        {#if fromNodes}
-          <label class="mobs"><input type="checkbox" checked={includeMobs} onchange={(e) => onmobs(e.currentTarget.checked)} /> Include mobs</label>
+        {#if farm?.mobsOptional}
+          <label class="mobs"><input type="checkbox" checked={mobs} onchange={(e) => onmobs(e.currentTarget.checked)} /> Include mobs</label>
         {/if}
       {/if}
       <FarmActions {view} displayedZone={detail?.zone.id ?? null} {ongo} />
@@ -149,9 +141,9 @@
   </div>
 
   {#if !detail}
-    {@const needed = target.kind === "item" ? fishingNeeded(world, found, fishing) : undefined}
+    {@const needed = farm && fishingNeeded(world, farm.sources, fishing)}
     <p class="empty">
-      {target.kind === "mob"
+      {view.view === "mob"
         ? "No open-world spawns are known for this mob."
         : needed !== undefined
           ? `Fishing skill ${fishing} reaches no source of this item. The lowest skill that does is ${needed}.`
@@ -192,12 +184,12 @@
                 <span class="rank">{i + 1}</span>
                 <span class="zone">
                   <strong>{z.zone.name}</strong>
-                  {#if target.kind === "item"}
+                  {#if item}
                     <small>{z.sources.slice(0, 3).map((s) => s.source.name).join(", ")}{z.sources.length > 3 ? ` +${z.sources.length - 3}` : ""}</small>
                   {/if}
                 </span>
                 <span class="num"><strong>{z.spawns}</strong><small>spawns</small></span>
-                {#if target.kind === "item"}
+                {#if item}
                   <span class="num"><strong>{formatPerHour(z.perHour)}</strong><small>/h</small></span>
                 {/if}
               </a>

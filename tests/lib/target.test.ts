@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Rates } from "../../src/lib/scoring";
-import { fishingNeeded, itemSources, mobZones, targetZones } from "../../src/lib/target";
+import { fishingNeeded, itemFarm, itemSources, mobZones, targetZones } from "../../src/lib/target";
 import type { Item, Source, World } from "../../src/lib/world";
 
 const ITEM = 100;
@@ -37,9 +37,10 @@ const world: World = {
 
 const ONE_PER_HOUR: Rates = { mob: 1, herb: 1, ore: 1, fish: 1, pool: 1 };
 const FISHING = 300;
+const farmed = (w: World, item: number, mobs = true) => itemFarm(itemSources(w, item), mobs).sources;
 
 test("ranks zones by spawns that can yield the item, ignoring sources that cannot", () => {
-  const [crowded, lucky, empty] = targetZones(world, itemSources(world, ITEM), "spawns", true, ONE_PER_HOUR, FISHING);
+  const [crowded, lucky, empty] = targetZones(world, farmed(world, ITEM), "spawns", ONE_PER_HOUR, FISHING);
   expect(crowded.zone.name).toBe("Crowded");
   expect(crowded.spawns).toBe(40);
   expect(crowded.sources.map((s) => s.source.id)).toEqual([1]);
@@ -50,7 +51,7 @@ test("ranks zones by spawns that can yield the item, ignoring sources that canno
 test("a target's mobs count at the kills their spawns allow, and nodes at their own rate", () => {
   const slow: World = { ...world, sources: world.sources.map((s) => (s.kind === "mob" ? { ...s, respawn: 3600 } : s)) };
   const rates: Rates = { ...ONE_PER_HOUR, mob: 60 };
-  const lucky = targetZones(slow, itemSources(slow, ITEM), "spawns", true, rates, FISHING).find((z) => z.zone.name === "Lucky")!;
+  const lucky = targetZones(slow, farmed(slow, ITEM), "spawns", rates, FISHING).find((z) => z.zone.name === "Lucky")!;
   // Five spawns back once an hour each allow 5 kills, at 0.5 of the item per kill.
   expect(lucky.respawnLimited).toBe(true);
   expect(lucky.actionsPerHour).toBeCloseTo(5);
@@ -71,17 +72,17 @@ test("ranks a mob's zones by its spawns there", () => {
 });
 
 test("leaves out mobs unless asked to include them", () => {
-  expect(targetZones(world, itemSources(world, ITEM), "spawns", false, ONE_PER_HOUR, FISHING).map((z) => z.zone.name)).toEqual(["Empty"]);
+  expect(targetZones(world, farmed(world, ITEM, false), "spawns", ONE_PER_HOUR, FISHING).map((z) => z.zone.name)).toEqual(["Empty"]);
 });
 
 test("can rank by expected items per kill instead, counting shared loot tables", () => {
-  expect(targetZones(world, itemSources(world, ITEM), "rate", true, ONE_PER_HOUR, FISHING).map((z) => z.zone.name)).toEqual(["Empty", "Lucky", "Crowded"]);
+  expect(targetZones(world, farmed(world, ITEM), "rate", ONE_PER_HOUR, FISHING).map((z) => z.zone.name)).toEqual(["Empty", "Lucky", "Crowded"]);
 });
 
 test("most per hour counts each source at the rate of its kind", () => {
   // Per hour at 60 kills and 6 herb nodes: Lucky 0.5 * 60 = 30, Empty 1 * 6 = 6, Crowded 0.01 * 60 = 0.6.
   const rates: Rates = { ...ONE_PER_HOUR, mob: 60, herb: 6 };
-  const zones = targetZones(world, itemSources(world, ITEM), "rate", true, rates, FISHING);
+  const zones = targetZones(world, farmed(world, ITEM), "rate", rates, FISHING);
   expect(zones.map((z) => [z.zone.name, z.perHour])).toEqual([
     ["Lucky", expect.closeTo(30, 6)],
     ["Empty", expect.closeTo(6, 6)],
@@ -107,7 +108,7 @@ const waters: World = {
   ],
 };
 
-const eelZones = (skill: number) => targetZones(waters, itemSources(waters, EEL), "rate", false, ONE_PER_HOUR, skill);
+const eelZones = (skill: number) => targetZones(waters, farmed(waters, EEL, false), "rate", ONE_PER_HOUR, skill);
 const sourcesIn = (zones: ReturnType<typeof eelZones>) => zones.map((z) => [z.zone.name, z.sources.map((s) => s.source.name)]);
 
 test("open water below its skill and pools in zones above the fishing skill yield nothing", () => {
@@ -142,8 +143,25 @@ test("a mob without a regular spawn counts only for an item nothing else yields"
   const summoned = { ...mob(9, [[3, 1]], [[ITEM, 1]]), unranked: true } as Source;
   const zonesOf = (sources: Source[]) => {
     const w: World = { ...world, sources };
-    return targetZones(w, itemSources(w, ITEM), "rate", true, ONE_PER_HOUR, FISHING).map((z) => z.zone.id);
+    return targetZones(w, farmed(w, ITEM), "rate", ONE_PER_HOUR, FISHING).map((z) => z.zone.id);
   };
   expect(zonesOf([summoned, mob(1, [[1, 4]], [[ITEM, 0.1]])])).toEqual([1]);
   expect(zonesOf([summoned])).toEqual([3]);
+});
+
+test("the rates and the mob choice of an item farm follow the sources it counts", () => {
+  const [herb] = world.sources.filter((s) => s.kind === "herb");
+  const regular = mob(1, [[1, 4]], [[ITEM, 0.1]]);
+  const summoned = { ...mob(9, [[3, 1]], [[ITEM, 1]]), unranked: true } as Source;
+  const controls = (sources: Source[], mobs: boolean) => {
+    const { kinds, mobsOptional } = itemFarm(itemSources({ ...world, sources }, ITEM), mobs);
+    return { kinds, mobsOptional };
+  };
+  expect(controls([regular, herb], false)).toEqual({ kinds: ["herb"], mobsOptional: true });
+  expect(controls([regular, herb], true)).toEqual({ kinds: ["mob", "herb"], mobsOptional: true });
+  // Only mobs yield it, so they count without being asked for.
+  expect(controls([regular], false)).toEqual({ kinds: ["mob"], mobsOptional: false });
+  expect(controls([summoned], false)).toEqual({ kinds: ["mob"], mobsOptional: false });
+  // A mob that is not counted needs no rate.
+  expect(controls([summoned, herb], true)).toEqual({ kinds: ["herb"], mobsOptional: true });
 });
