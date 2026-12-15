@@ -1,41 +1,28 @@
-<script module lang="ts">
-  /** Collapsed, the grid lists this many zones. */
-  export const COLLAPSED = 10;
-</script>
-
 <script lang="ts">
   import Money from "./Money.svelte";
+  import { COLLAPSED, type ZonePicker } from "./comparison.svelte";
   import { isPlainClick } from "./navigation.svelte";
   import { incomePerHour, type IncomeMode, type ZoneResult } from "./scoring";
   import { forSession } from "./session";
 
   let {
-    zones,
+    picker,
     mode,
     minutes,
     selected,
     href,
     onselect,
-    compared,
-    full,
-    oncompare,
-    showAll = $bindable(false),
   }: {
-    /** Already in the order of `mode`. */
-    zones: ZoneResult[];
+    /** Its zones are already in the order of `mode`. */
+    picker: ZonePicker;
     mode: IncomeMode;
     minutes: number;
     selected: number | undefined;
     href: (zone: number) => string;
     onselect: (zone: number) => void;
-    /** Picked zones among these results, in pick order. App shows the count and Clear for every pick. */
-    compared: readonly number[];
-    /** Whether the picks, including any these results lack, already reach the limit. */
-    full: boolean;
-    oncompare: (zone: number) => void;
-    /** Whether every zone is listed rather than the top COLLAPSED; bound so App can tell which picks show a checkbox. */
-    showAll?: boolean;
   } = $props();
+
+  const zones = $derived(picker.zones);
 
   const METRICS: Record<IncomeMode, string> = { expected: "Expected income", frequent: "Frequent items + coin" };
   const top = $derived(zones.length ? incomePerHour(zones[0], mode) : 0);
@@ -45,15 +32,15 @@
 
   // A selection beyond the top ten, from a link or history, must be visible.
   $effect(() => {
-    if (selectedRank >= COLLAPSED) showAll = true;
+    if (selectedRank >= COLLAPSED) picker.expanded = true;
   });
 </script>
 
 <section class="zone-grid" aria-labelledby="zone-grid-metric">
   <p class="metric" id="zone-grid-metric">Zones ranked by <strong>{METRICS[mode]}</strong>, earnings in {minutes} min</p>
   <ol>
-    {#each showAll ? zones : zones.slice(0, COLLAPSED) as z, i (z.zone.id)}
-      {@const picked = compared.includes(z.zone.id)}
+    {#each picker.listed as z, i (z.zone.id)}
+      {@const picked = picker.picked.includes(z.zone.id)}
       <li>
         <a
           href={href(z.zone.id)}
@@ -75,9 +62,9 @@
             id="compare-{z.zone.id}"
             type="checkbox"
             checked={picked}
-            disabled={full && !picked}
+            disabled={picker.full && !picked}
             aria-describedby="compare-status"
-            onchange={() => oncompare(z.zone.id)}
+            onchange={() => picker.toggle(z.zone.id)}
           />
           <span class="visually-hidden">Compare {z.zone.name}</span>
         </label>
@@ -85,8 +72,8 @@
     {/each}
   </ol>
   {#if zones.length > COLLAPSED}
-    <button class="more" onclick={() => (showAll = !showAll)}>
-      {showAll ? `Show top ${COLLAPSED}` : `Show all ${zones.length} zones`}
+    <button class="more" onclick={() => (picker.expanded = !picker.expanded)}>
+      {picker.expanded ? `Show top ${COLLAPSED}` : `Show all ${zones.length} zones`}
     </button>
   {/if}
 </section>

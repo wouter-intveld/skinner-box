@@ -1,18 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-  MAX_COMPARED,
-  NO_COMPARISON,
-  clearCompared,
-  comparedIds,
-  comparedRows,
-  comparisonScope,
-  reconcileCompared,
-  settledRows,
-  toggleCompared,
-  type Comparison,
-} from "../../src/lib/comparison";
-import type { FarmFilter, FarmView } from "../../src/lib/farmView";
-import { priceZones, rankByIncome, zoneYields, type MarketPrice } from "../../src/lib/scoring";
+import { COLLAPSED, MAX_COMPARED, ZonePicker, type Ranking } from "../../src/lib/comparison.svelte";
+import type { FarmFilter } from "../../src/lib/farmView";
+import { priceZones, rankByIncome, zoneYields, type MarketPrice, type ZoneResult } from "../../src/lib/scoring";
 import { ORACLE_RATE, oraclePrices, oracleWorld } from "../fixtures";
 
 const A = 1;
@@ -20,155 +9,135 @@ const B = 2;
 const C = 3;
 const D = 4;
 const mobs: FarmFilter = { kind: "mob", minLevel: 50, maxLevel: 60, skill: 300, elites: false };
+const herbs: FarmFilter = { ...mobs, kind: "herb" };
 const rows = (prices: Map<number, MarketPrice> = oraclePrices, rate = ORACLE_RATE) =>
   priceZones(zoneYields(oracleWorld, mobs), oracleWorld, prices, rate);
-const pick = (...ids: number[]): Comparison => ids.reduce((c, id) => toggleCompared(c, "mob", id), NO_COMPARISON);
+const without = (zone: number) => rows().filter((z) => z.zone.id !== zone);
+
+/** A picker over a ranking the test changes the way the app does: new results, then `follow`. */
+function open(...picks: number[]) {
+  let ranking: Ranking = { filter: mobs, rows: rows(), settled: true };
+  const picker = new ZonePicker(() => ranking, (id) => oracleWorld.zones.find((z) => z.id === id)!.name);
+  const show = (next: Partial<Ranking>) => {
+    ranking = { ...ranking, ...next };
+    picker.follow();
+  };
+  show({});
+  for (const id of picks) picker.toggle(id);
+  return { picker, show };
+}
 
 describe("picking zones", () => {
   test("keeps the pick order and drops a zone picked again", () => {
-    const c = pick(C, A, B);
-    expect(c).toEqual({ scope: "mob", ids: [C, A, B] });
-    expect(toggleCompared(c, "mob", A)).toEqual({ scope: "mob", ids: [C, B] });
-    expect(c.ids).toEqual([C, A, B]);
+    const { picker } = open(C, A, B);
+    expect(picker.picked).toEqual([C, A, B]);
+    picker.toggle(A);
+    expect(picker.picked).toEqual([C, B]);
+    picker.toggle(A);
+    expect(picker.picked).toEqual([C, B, A]);
   });
 
   test("ignores a fourth zone", () => {
-    const c = pick(C, A, B);
+    const { picker } = open(C, A, B, D);
     expect(MAX_COMPARED).toBe(3);
-    expect(toggleCompared(c, "mob", D)).toBe(c);
+    expect(picker.full).toBe(true);
+    expect(picker.picked).toEqual([C, A, B]);
   });
 
-  test("toggling a zone that is not picked adds it at the end", () => {
-    expect(toggleCompared(pick(A), "mob", B).ids).toEqual([A, B]);
-    expect(toggleCompared(pick(A, B), "mob", A).ids).toEqual([B]);
-    expect(pick(A, A).ids).toEqual([]);
-  });
-
-  test("a pick under another activity starts a new comparison", () => {
-    const herbs = toggleCompared(pick(A, B), "herb", C);
-    expect(herbs).toEqual({ scope: "herb", ids: [C] });
-  });
-
-  test("clearing empties a full selection without changing it, and the next pick starts a new list", () => {
-    const full = pick(C, A, B);
-    const cleared = clearCompared(full, "mob");
-    expect(comparedIds(cleared, "mob")).toEqual([]);
-    expect(full.ids).toEqual([C, A, B]);
-    expect(toggleCompared(cleared, "mob", D)).toEqual({ scope: "mob", ids: [D] });
-    expect(clearCompared(cleared, "mob")).toBe(cleared);
+  test("clearing empties a full selection, and the next pick starts a new list", () => {
+    const { picker } = open(C, A, B);
+    picker.clear();
+    expect(picker.picked).toEqual([]);
+    picker.toggle(D);
+    expect(picker.picked).toEqual([D]);
   });
 });
 
-describe("the activity a comparison belongs to", () => {
-  const ranked = (filter: Partial<FarmFilter>, extra: Partial<FarmView> = {}): FarmView =>
-    ({ view: "ranked", filter: { ...mobs, ...filter }, zone: null, ...extra }) as FarmView;
-
-  test("is the ranked kind, and nothing on a target view", () => {
-    expect(comparisonScope(ranked({}))).toBe("mob");
-    expect(comparisonScope(ranked({ minLevel: 51 }, { zone: B, rank: "frequent" }))).toBe("mob");
-    expect(comparisonScope(ranked({ kind: "herb" }))).toBe("herb");
-    expect(comparisonScope({ view: "item", id: 1, sort: "rate", mobs: false, zone: null })).toBeUndefined();
-    expect(comparisonScope(undefined)).toBeUndefined();
-  });
-
-  test("applies only to its own activity", () => {
-    expect(comparedIds(pick(A, B), "herb")).toEqual([]);
-    expect(comparedIds(pick(A, B), undefined)).toEqual([]);
-  });
-});
-
-describe("reconciling with the results on screen", () => {
-  test("keeps every zone, in pick order, when the results still offer them", () => {
-    const c = pick(C, A, B);
-    const result = reconcileCompared(c, "mob", rows());
-    expect(result.comparison).toBe(c);
-    expect(result.removed).toEqual([]);
-  });
-
+describe("following the ranking", () => {
   test("keeps the zones when prices, rate or ranking change the amounts and the order", () => {
-    const c = pick(C, A, B);
+    const { picker, show } = open(C, A, B);
     for (const next of [rows(new Map()), rows(oraclePrices, 40), rankByIncome(rows(), "frequent")]) {
-      expect(reconcileCompared(c, "mob", next).comparison).toBe(c);
+      show({ rows: next });
+      expect(picker.picked).toEqual([C, A, B]);
+      expect(picker.notice).toBeUndefined();
     }
   });
 
-  test("drops only the zones the results no longer offer", () => {
-    const c = pick(C, A, B);
-    const withoutA = rows().filter((z) => z.zone.id !== A);
-    const result = reconcileCompared(c, "mob", withoutA);
-    expect(result.comparison).toEqual({ scope: "mob", ids: [C, B] });
-    expect(result.removed).toEqual([A]);
-    expect(c.ids).toEqual([C, A, B]);
+  test("drops only the zones the results no longer offer, and says so until the next filter edit or pick", () => {
+    const { picker, show } = open(C, A, B);
+    const raised = { ...mobs, minLevel: 51 };
+    show({ filter: raised, rows: without(A) });
+    expect(picker.picked).toEqual([C, B]);
+    expect(picker.notice).toBe("A is not among these results, so the comparison no longer includes it.");
+    show({ filter: { ...mobs, minLevel: 52 } });
+    expect(picker.notice).toBeUndefined();
+    show({ filter: raised });
+    expect(picker.notice).toBeDefined();
+    picker.toggle(D);
+    expect(picker.notice).toBeUndefined();
   });
 
   test("drops every zone when the results are genuinely empty", () => {
-    const result = reconcileCompared(pick(A, B), "mob", []);
-    expect(result.comparison).toEqual({ scope: "mob", ids: [] });
-    expect(result.removed).toEqual([A, B]);
-  });
-
-  test("drops nothing while the results are not settled", () => {
-    const c = pick(A, B);
-    const result = reconcileCompared(c, "mob", undefined);
-    expect(result.comparison).toBe(c);
-    expect(result.removed).toEqual([]);
+    const { picker, show } = open(A, B);
+    show({ rows: [] });
+    expect(picker.picked).toEqual([]);
+    expect(picker.notice).toBe("A and B are not among these results, so the comparison no longer includes them.");
   });
 
   test("keeps zones a pending price switch hides, and drops them only once prices settle", () => {
-    const atLevel50 = rows();
-    const atLevel51 = atLevel50.filter((z) => z.zone.id !== A);
-    const loading = { shown: true, loading: true };
-    const settled = { shown: true, loading: false };
-    const c = pick(A, B);
+    const { picker, show } = open(A, B);
+    show({ rows: without(A), settled: false });
+    expect(picker.picked).toEqual([A, B]);
+    expect(picker.compared.map((z) => z.zone.id)).toEqual([B]);
+    show({ rows: rows(), settled: true });
+    expect(picker.picked).toEqual([A, B]);
 
-    const raised = reconcileCompared(c, "mob", settledRows(atLevel51, loading));
-    expect(raised).toEqual({ comparison: c, removed: [] });
-    const lowered = reconcileCompared(raised.comparison, "mob", settledRows(atLevel50, loading));
-    expect(lowered).toEqual({ comparison: c, removed: [] });
-    expect(reconcileCompared(lowered.comparison, "mob", settledRows(atLevel50, settled)).comparison).toBe(c);
-
-    const settledAt51 = reconcileCompared(c, "mob", settledRows(atLevel51, settled));
-    expect(settledAt51).toEqual({ comparison: { scope: "mob", ids: [B] }, removed: [A] });
+    show({ rows: without(A), settled: false });
+    show({ settled: true });
+    expect(picker.picked).toEqual([B]);
   });
 
-  test("rows without prices on screen settle nothing", () => {
-    expect(settledRows(rows(), { shown: false, loading: false })).toBeUndefined();
-    expect(settledRows(rows(), { shown: true, loading: true })).toBeUndefined();
-    const current = rows();
-    expect(settledRows(current, { shown: true, loading: false })).toBe(current);
+  test("another kind of farm starts over without a notice, also while prices load, and coming back restores nothing", () => {
+    for (const settled of [true, false]) {
+      for (const filter of [herbs, undefined]) {
+        const { picker, show } = open(A, B);
+        show({ filter, rows: [], settled });
+        expect(picker.picked).toEqual([]);
+        expect(picker.notice).toBeUndefined();
+        show({ filter: mobs, rows: rows(), settled: true });
+        expect(picker.picked).toEqual([]);
+      }
+    }
   });
 
-  test("an activity change still starts over while prices load", () => {
-    const loading = settledRows(rows(), { shown: true, loading: true });
-    expect(reconcileCompared(pick(A, B), "herb", loading)).toEqual({ comparison: { scope: "herb", ids: [] }, removed: [] });
-  });
-
-  test("starts over when the activity changes, without reporting removals", () => {
-    const toHerbs = reconcileCompared(pick(A, B), "herb", rows());
-    expect(toHerbs).toEqual({ comparison: { scope: "herb", ids: [] }, removed: [] });
-    const toTarget = reconcileCompared(pick(A, B), undefined, undefined);
-    expect(toTarget).toEqual({ comparison: { scope: undefined, ids: [] }, removed: [] });
-    // Returning to the activity does not bring the old comparison back.
-    expect(reconcileCompared(toTarget.comparison, "mob", rows()).comparison.ids).toEqual([]);
+  test("picks of another kind never show, not even before the ranking is followed", () => {
+    let filter = mobs;
+    const picker = new ZonePicker(() => ({ filter, rows: rows(), settled: true }), String);
+    picker.toggle(A);
+    expect(picker.picked).toEqual([A]);
+    filter = herbs;
+    expect(picker.picked).toEqual([]);
+    picker.toggle(B);
+    expect(picker.picked).toEqual([B]);
   });
 });
 
-describe("the rows of the compared zones", () => {
-  test("are the current rows in pick order", () => {
-    const current = rows();
-    const shown = comparedRows([C, A, B], current);
-    expect(shown.map((z) => z.zone.name)).toEqual(["C", "A", "B"]);
-    for (const z of shown) expect(current).toContain(z);
-  });
+test("the compared rows are the current ones in pick order, with their current amounts", () => {
+  const { picker, show } = open(B, A);
+  expect(picker.compared.map((z) => [z.zone.name, z.goldPerHour])).toEqual([["B", 3000], ["A", 6780]]);
+  show({ rows: rows(new Map()) });
+  expect(picker.compared.map((z) => [z.zone.name, z.goldPerHour])).toEqual([["B", 3000], ["A", 200]]);
+});
 
-  test("follow replacement rows with changed amounts instead of keeping old ones", () => {
-    const before = comparedRows([A, B], rows());
-    const after = comparedRows([A, B], rows(new Map()));
-    expect(before.map((z) => z.goldPerHour)).toEqual([6780, 3000]);
-    expect(after.map((z) => z.goldPerHour)).toEqual([200, 3000]);
-  });
-
-  test("skip a zone the rows do not hold", () => {
-    expect(comparedRows([A, D], rows().filter((z) => z.zone.id !== D)).map((z) => z.zone.id)).toEqual([A]);
-  });
+test("the grid lists the top zones until it is expanded, and collapses when the results disappear", () => {
+  const { picker, show } = open();
+  const many: ZoneResult[] = Array.from({ length: COLLAPSED + 2 }, (_, id) => ({ ...rows()[0], zone: { id, name: `Zone ${id}` } }));
+  show({ rows: many });
+  expect(picker.listed).toEqual(many.slice(0, COLLAPSED));
+  picker.expanded = true;
+  show({ filter: herbs });
+  expect(picker.listed).toEqual(many);
+  show({ rows: [] });
+  show({ rows: many });
+  expect(picker.listed).toHaveLength(COLLAPSED);
 });

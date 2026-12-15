@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import ComparisonStatus from "./lib/ComparisonStatus.svelte";
   import FarmActions from "./lib/FarmActions.svelte";
   import FavoritesMenu from "./lib/FavoritesMenu.svelte";
   import IncomeBreakdown from "./lib/IncomeBreakdown.svelte";
@@ -12,23 +13,12 @@
   import Tooltip from "./lib/Tooltip.svelte";
   import Workspace from "./lib/Workspace.svelte";
   import ZoneComparison from "./lib/ZoneComparison.svelte";
-  import ZoneGrid, { COLLAPSED } from "./lib/ZoneGrid.svelte";
-  import {
-    MAX_COMPARED,
-    NO_COMPARISON,
-    clearCompared,
-    comparedIds,
-    comparedRows,
-    comparisonScope,
-    reconcileCompared,
-    settledRows,
-    toggleCompared,
-    type Comparison,
-  } from "./lib/comparison";
+  import ZoneGrid from "./lib/ZoneGrid.svelte";
   import ZoneMap from "./lib/ZoneMap.svelte";
+  import { ZonePicker } from "./lib/comparison.svelte";
   import { errorText } from "./lib/errors";
   import { FavoriteList, browserFavorites, setFavorites } from "./lib/favorites.svelte";
-  import { encodeFarmQuery, rankMode, type FarmFilter, type FarmNotice } from "./lib/farmView";
+  import { encodeFarmQuery, rankMode, type FarmNotice } from "./lib/farmView";
   import { market } from "./lib/market.svelte";
   import { Navigation, browserHistory, targetView } from "./lib/navigation.svelte";
   import { KIND_TEXT, formatPercent } from "./lib/format";
@@ -151,68 +141,11 @@
   });
   const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-  // Zones picked for comparison live only in this tab's memory. They follow the current rows by id, so prices,
-  // rate, ranking and duration change their amounts but never which zones are compared.
-  let comparison: Comparison = $state.raw(NO_COMPARISON);
-  // A removal notice describes the filters that caused it, so the next filter edit retires it.
-  let removal: { filter: FarmFilter; text: string } | undefined = $state.raw();
-  const comparisonNotice = $derived(removal && removal.filter === filter ? removal.text : undefined);
-  const scope = $derived(comparisonScope(view));
-  const compared = $derived(comparedIds(comparison, scope));
-  const comparedZones = $derived(comparedRows(compared, ranked));
-  // Picks the rows on screen lack while results are unsettled (prices loading, no houses); they stay picked until prices settle.
-  const heldPicks = $derived(compared.length - comparedZones.length);
-  let showAllZones = $state(false);
-  // The grid comes back collapsed each time it reappears.
-  $effect(() => {
-    if (!ranked.length) showAllZones = false;
-  });
-  // Only a pick whose checkbox the grid lists can be unticked.
-  const pickListed = $derived((showAllZones ? ranked : ranked.slice(0, COLLAPSED)).some((z) => compared.includes(z.zone.id)));
-  const zoneNames = new Intl.ListFormat("en", { type: "conjunction" });
-
-  $effect(() => {
-    // Rows from no prices, or from the previous book while others load, are not settled, so they drop no zone.
-    const rows = settledRows(ranked, { shown: !!(world && filter && book), loading: market.pending !== undefined });
-    const { comparison: next, removed } = reconcileCompared(comparison, scope, rows);
-    if (next === comparison) return;
-    comparison = next;
-    const names = removed.map((id) => world?.zones.find((z) => z.id === id)?.name ?? `Zone ${id}`);
-    removal =
-      filter && names.length
-        ? {
-            filter,
-            text: `${zoneNames.format(names)} ${names.length === 1 ? "is" : "are"} not among these results, so the comparison no longer includes ${names.length === 1 ? "it" : "them"}.`,
-          }
-        : undefined;
-  });
-
-  function toggleCompare(zone: number) {
-    comparison = toggleCompared(comparison, scope, zone);
-    removal = undefined;
-  }
-
-  // Clear leaves with the selection: focus moves to the first box that can start a new one, or, in a view
-  // without zones, to the message that says why.
-  async function clearComparison() {
-    comparison = clearCompared(comparison, scope);
-    removal = undefined;
-    await tick();
-    (document.querySelector<HTMLElement>(".zone-grid .compare input") ?? document.getElementById("view-message"))?.focus();
-  }
-
-  // Focus takes the removed column's place, or moves to the grid once the table closes.
-  async function removeCompared(zone: number) {
-    const index = comparedZones.findIndex((z) => z.zone.id === zone);
-    toggleCompare(zone);
-    await tick();
-    const left = comparedZones.map((z) => z.zone.id);
-    const next =
-      left.length > 1
-        ? document.getElementById(`compare-remove-${left[Math.min(index, left.length - 1)]}`)
-        : (document.getElementById(`compare-${left[0]}`) ?? document.getElementById("compare-clear"));
-    next?.focus();
-  }
+  const picker = new ZonePicker(
+    () => ({ filter, rows: ranked, settled: book !== undefined && market.pending === undefined }),
+    (id) => world?.zones.find((z) => z.id === id)?.name ?? `Zone ${id}`,
+  );
+  $effect(() => picker.follow());
 
   const targetHref = (target: Target) => encodeFarmQuery(targetView(target, live, view));
 
@@ -376,7 +309,7 @@
 {#if world && view}
   <div class="notices" role="status">
     {#each nav.notices as notice (notice)}<p class="banner info">{NOTICES[notice]}</p>{/each}
-    {#if comparisonNotice}<p class="banner info">{comparisonNotice}</p>{/if}
+    {#if picker.notice}<p class="banner info">{picker.notice}</p>{/if}
   </div>
 {/if}
 
@@ -384,33 +317,8 @@
   One place for the comparison count and Clear, outside the branches below: whatever a branch shows instead of
   the zones (no houses, loading, errors, empty results), picks it keeps can still be counted and cleared.
 -->
-{#if scope && (compared.length || ranked.length)}
-  <p class="comparing" id="compare-status">
-    {#if compared.length === 0}
-      Tick up to {MAX_COMPARED} zones to compare them side by side.
-    {:else}
-      {#if comparedZones.length === 1}1 zone picked.{:else if comparedZones.length > 1}Comparing {comparedZones.length} zones.{/if}
-      {#if heldPicks}
-        {heldPicks}{comparedZones.length ? " more" : ""} picked {heldPicks === 1 ? "zone is" : "zones are"} not shown until prices
-        settle, and {heldPicks === 1 ? "stays" : "stay"} picked.
-      {/if}
-      {#if compared.length >= MAX_COMPARED}
-        {MAX_COMPARED} is the most at once.
-        {#if pickListed}
-          Untick one to pick another.
-        {:else if comparedZones.length > 1}
-          Remove one in the comparison table, or clear the comparison, to pick another.
-        {:else}
-          Clear the comparison to pick another.
-        {/if}
-      {:else if ranked.length && compared.length === 1}
-        Tick a second zone to compare them.
-      {:else if ranked.length}
-        You can add one more.
-      {/if}
-      <button id="compare-clear" class="clear" onclick={clearComparison}>Clear comparison</button>
-    {/if}
-  </p>
+{#if filter && (picker.picked.length || ranked.length)}
+  <ComparisonStatus {picker} />
 {/if}
 
 {#if loadError}
@@ -457,20 +365,16 @@
   {@const icons = book.icons}
   <main>
     <ZoneGrid
-      zones={ranked}
+      {picker}
       {mode}
       {minutes}
       selected={detail?.zone.id}
       href={(zone) => encodeFarmQuery({ ...view, zone })}
       onselect={(zone) => nav.go({ ...view, zone })}
-      compared={comparedZones.map((z) => z.zone.id)}
-      full={compared.length >= MAX_COMPARED}
-      oncompare={toggleCompare}
-      bind:showAll={showAllZones}
     />
 
-    {#if comparedZones.length > 1}
-      <ZoneComparison zones={comparedZones} kind={view.filter.kind} {minutes} {mode} onremove={removeCompared} />
+    {#if picker.compared.length > 1}
+      <ZoneComparison {picker} kind={view.filter.kind} {minutes} {mode} />
     {/if}
 
     {#if detail}
@@ -730,23 +634,6 @@
     padding: 3rem 2rem;
     color: var(--muted);
   }
-  .comparing {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.25rem 0.75rem;
-    margin: 1rem 2rem 0;
-    color: var(--muted);
-    font-size: 0.85rem;
-  }
-  .clear {
-    color: var(--gold);
-    text-decoration: underline;
-  }
-  .clear:focus-visible {
-    outline: 2px solid var(--gold);
-    outline-offset: 2px;
-  }
   .error,
   .invalid {
     color: #ff6b6b;
@@ -788,9 +675,6 @@
     }
     .controls {
       margin: 0 1rem;
-    }
-    .comparing {
-      margin-inline: 1rem;
     }
     .detail {
       padding: 1rem;

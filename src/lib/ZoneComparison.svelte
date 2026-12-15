@@ -1,39 +1,28 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import Money from "./Money.svelte";
-  import type { IncomeMode, ZoneResult } from "./scoring";
+  import type { ZonePicker } from "./comparison.svelte";
+  import { BY_FREQUENCY, BY_SOURCE, EXPECTED, type IncomeLine } from "./income";
+  import type { IncomeMode } from "./scoring";
   import { forSession } from "./session";
   import type { SourceKind } from "./world";
 
-  let {
-    zones,
-    kind,
-    minutes,
-    mode,
-    onremove,
-  }: {
-    /** The compared zones' current rows, in pick order. */
-    zones: ZoneResult[];
-    kind: SourceKind;
-    minutes: number;
-    mode: IncomeMode;
-    onremove: (zone: number) => void;
-  } = $props();
+  let { picker, kind, minutes, mode }: { picker: ZonePicker; kind: SourceKind; minutes: number; mode: IncomeMode } = $props();
 
-  type Amount = { label: string; perHour: (z: ZoneResult) => number; ranks?: IncomeMode };
-  // Labels, grouping and wording follow the detail breakdown, so a column reads like that zone's own breakdown:
-  // coin, vendor and net auction make up expected income, and frequency divides the same total again.
-  const EXPECTED: Amount = { label: "Expected income", perHour: (z) => z.goldPerHour, ranks: "expected" };
-  const BY_SOURCE: Amount[] = [
-    { label: "Coin", perHour: (z) => z.coinPerHour },
-    { label: "Vendor", perHour: (z) => z.vendorPerHour },
-    { label: "Net auction", perHour: (z) => z.auctionPerHour },
-  ];
-  const BY_FREQUENCY: Amount[] = [
-    { label: "Frequent items + coin", perHour: (z) => z.frequentPerHour, ranks: "frequent" },
-    { label: "Infrequent items", perHour: (z) => z.infrequentPerHour },
-  ];
-  const session = (perHour: number) => forSession(perHour, minutes);
-  const hourly = (perHour: number) => perHour;
+  const zones = $derived(picker.compared);
+
+  // Focus takes the removed column's place, or moves to the grid once the table closes.
+  async function remove(zone: number) {
+    const index = zones.findIndex((z) => z.zone.id === zone);
+    picker.toggle(zone);
+    const left = picker.compared.map((z) => z.zone.id);
+    await tick();
+    const next =
+      left.length > 1
+        ? document.getElementById(`compare-remove-${left[Math.min(index, left.length - 1)]}`)
+        : (document.getElementById(`compare-${left[0]}`) ?? document.getElementById("compare-clear"));
+    next?.focus();
+  }
 </script>
 
 {#snippet heading(title: string)}
@@ -43,22 +32,22 @@
   </tr>
 {/snippet}
 
-{#snippet row(amount: Amount, scale: (perHour: number) => number, kind: "total" | "part")}
-  <tr class={kind} class:ranks={amount.ranks === mode}>
-    <th scope="row">{amount.label}</th>
-    {#each zones as z (z.zone.id)}<td><Money copper={scale(amount.perHour(z))} /></td>{/each}
+{#snippet row(line: IncomeLine, span: number, kind: "total" | "part")}
+  <tr class={kind} class:ranks={line.ranks === mode}>
+    <th scope="row">{line.label}</th>
+    {#each zones as z (z.zone.id)}<td><Money copper={forSession(line.perHour(z), span)} /></td>{/each}
   </tr>
 {/snippet}
 
-{#snippet period(title: string, scale: (perHour: number) => number, parts: Amount[])}
+{#snippet period(title: string, span: number, parts: IncomeLine[])}
   <tbody>
     {@render heading(title)}
-    {@render row(EXPECTED, scale, "total")}
-    {#each parts as amount (amount.label)}{@render row(amount, scale, "part")}{/each}
+    {@render row(EXPECTED, span, "total")}
+    {#each parts as line (line.label)}{@render row(line, span, "part")}{/each}
   </tbody>
   <tbody>
     {@render heading("The same expected income, by frequency")}
-    {#each BY_FREQUENCY as amount (amount.label)}{@render row(amount, scale, "part")}{/each}
+    {#each BY_FREQUENCY as line (line.label)}{@render row(line, span, "part")}{/each}
   </tbody>
 {/snippet}
 
@@ -76,15 +65,15 @@
           <td></td>
           {#each zones as z (z.zone.id)}
             <td>
-              <button id="compare-remove-{z.zone.id}" class="remove" aria-label="Remove {z.zone.name}" onclick={() => onremove(z.zone.id)}>
+              <button id="compare-remove-{z.zone.id}" class="remove" aria-label="Remove {z.zone.name}" onclick={() => remove(z.zone.id)}>
                 Remove
               </button>
             </td>
           {/each}
         </tr>
       </thead>
-      {@render period(`In ${minutes} min`, session, [])}
-      {@render period("Per hour", hourly, BY_SOURCE)}
+      {@render period(`In ${minutes} min`, minutes, [])}
+      {@render period("Per hour", 60, BY_SOURCE)}
       <tbody>
         <tr>
           <th scope="row">{kind === "fish" ? "Fishing areas" : "Spawns"}</th>

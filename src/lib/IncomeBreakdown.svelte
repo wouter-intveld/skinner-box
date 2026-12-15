@@ -1,22 +1,13 @@
 <script lang="ts">
   import Money from "./Money.svelte";
+  import { BY_FREQUENCY, BY_SOURCE, EXPECTED } from "./income";
   import type { IncomeMode, ZoneResult } from "./scoring";
   import { forSession } from "./session";
 
   let { zone, minutes, mode }: { zone: ZoneResult; minutes: number; mode: IncomeMode } = $props();
-
-  // Each row scales the unrounded hourly amount; Money rounds only what it shows.
-  const bySource = $derived([
-    { label: "Coin", perHour: zone.coinPerHour },
-    { label: "Vendor", perHour: zone.vendorPerHour },
-    { label: "Net auction", perHour: zone.auctionPerHour },
-  ]);
-  const byFrequency = $derived([
-    { label: "Frequent items + coin", perHour: zone.frequentPerHour, ranks: mode === "frequent" },
-    { label: "Infrequent items", perHour: zone.infrequentPerHour, ranks: false },
-  ]);
 </script>
 
+<!-- Each row scales the unrounded hourly amount; Money rounds only what it shows. -->
 {#snippet amounts(perHour: number)}
   <td><Money copper={perHour} /></td>
   <td><Money copper={forSession(perHour, minutes)} /></td>
@@ -33,14 +24,14 @@
       </tr>
     </thead>
     <tbody>
-      <tr class="total" class:ranks={mode === "expected"}>
-        <th scope="row">Expected income</th>
-        {@render amounts(zone.goldPerHour)}
+      <tr class="total" class:ranks={mode === EXPECTED.ranks}>
+        <th scope="row">{EXPECTED.label}</th>
+        {@render amounts(EXPECTED.perHour(zone))}
       </tr>
-      {#each bySource as row (row.label)}
+      {#each BY_SOURCE as line (line.label)}
         <tr class="part">
-          <th scope="row">{row.label}</th>
-          {@render amounts(row.perHour)}
+          <th scope="row">{line.label}</th>
+          {@render amounts(line.perHour(zone))}
         </tr>
       {/each}
     </tbody>
@@ -60,10 +51,10 @@
           </span>
         </th>
       </tr>
-      {#each byFrequency as row (row.label)}
-        <tr class="part" class:ranks={row.ranks}>
-          <th scope="row">{row.label}</th>
-          {@render amounts(row.perHour)}
+      {#each BY_FREQUENCY as line (line.label)}
+        <tr class="part" class:ranks={line.ranks === mode}>
+          <th scope="row">{line.label}</th>
+          {@render amounts(line.perHour(zone))}
         </tr>
       {/each}
     </tbody>
