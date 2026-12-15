@@ -298,10 +298,10 @@ export function build(input: BuildInput): BuildResult {
     }
     return counts;
   }
-  // A correction can cancel most of a shared table's count, so it keeps more digits than `round`.
+  // Corrections only touch a source's own loot, so the merged counts stay positive.
   function corrected(loot: Loot, corrections: Map<number, number>): Loot {
     const merged = new Map(loot);
-    for (const [item, n] of corrections) merged.set(item, Number(((merged.get(item) ?? 0) + n).toPrecision(8)));
+    for (const [item, n] of corrections) merged.set(item, round((merged.get(item) ?? 0) + n));
     return [...merged].filter(([, n]) => n !== 0);
   }
 
@@ -332,8 +332,11 @@ export function build(input: BuildInput): BuildResult {
     const seen = forever.seen[`c${id}`];
     if (seen) {
       blendedMobs++;
-      // Containers already count as their contents, so a Forever rate for the container itself would count it twice.
-      drops.loot = corrected(drops.loot, lootCorrections(itemCounts(drops), stacks, seen, (item) => !containers.has(item)));
+      // Only the mob's own drops blend: its shared tables (world drops) keep classic-db, and containers already count
+      // as their contents, so a Forever rate for the container itself would count it twice.
+      const shared = new Set(drops.refs.flatMap(([ref]) => sharedTable(ref).loot.map(([item]) => item)));
+      const own = (item: number) => !containers.has(item) && !shared.has(item);
+      drops.loot = corrected(drops.loot, lootCorrections(itemCounts(drops), stacks, seen, own));
     }
     const money = (Number(t.MinLootGold) + Number(t.MaxLootGold)) / 2;
     const gold = forever.gold[id];
@@ -490,7 +493,10 @@ export function build(input: BuildInput): BuildResult {
     const seen = zoneCatches(angler.rates, zone, schools, schoolShare);
     if (!seen) continue;
     blendedFishing++;
-    area.loot = corrected(area.loot, lootCorrections(classic, fishingStacks, seen, blendedFish));
+    // The area's shared tables become its own loot, so every fish it yields can blend.
+    area.coin += area.refs.reduce((sum, [ref, rolls]) => sum + rolls * sharedTable(ref).coin, 0);
+    area.refs = [];
+    area.loot = corrected([...classic].map(([item, n]) => [item, round(n)]), lootCorrections(classic, fishingStacks, seen, blendedFish));
   }
 
   const areaNames = new Map(areaRows.map((a) => [Number(a.ID), a.AreaName_lang]));
@@ -589,9 +595,13 @@ export function build(input: BuildInput): BuildResult {
     };
   }
 
-  // Corrections may be negative where a shared table drops the item; what a source yields in total never is.
-  for (const s of sources) {
-    for (const [item, n] of itemCounts(s)) if (n < 0) throw new Error(`${sourceKey(s)} expects ${n} of item ${item}`);
+  // Every expected count is positive: a count that is not means a bug in the blend.
+  const yields: [string, LootYield][] = [
+    ...sources.map((s): [string, LootYield] => [sourceKey(s), s]),
+    ...Object.entries(lootTables).map(([id, table]): [string, LootYield] => [`table ${id}`, table]),
+  ];
+  for (const [where, { loot }] of yields) {
+    for (const [item, n] of loot) if (!(n > 0)) throw new Error(`${where} expects ${n} of item ${item}`);
   }
 
   const world: World = {

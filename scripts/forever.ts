@@ -2,8 +2,10 @@
 // and open-water catches from AzerothAngler (Wowhead's Forever fishing data).
 //
 // Both count how often a kill or catch held the item, not how many units it held, so a Forever rate times the item's
-// average classic-db stack size is an expected count. A classic-db rate counts as PRIOR_KILLS kills or catches: with
-// few recorded it dominates, and the Forever rate takes over as they add up.
+// average classic-db stack size is an expected count. A classic-db rate counts as PRIOR_KILLS kills or catches, or as
+// many as MIN_SIGHTINGS expected sightings take for a rare item: with few recorded it dominates, and the Forever rate
+// takes over as they add up. On average the blend equals the classic-db rate at any number of kills, so a single lucky
+// drop no longer lifts a rare item.
 
 import type { LootRow } from "./loot";
 import type { Point } from "../src/lib/world";
@@ -55,6 +57,14 @@ export interface CatchFish {
 }
 
 export const PRIOR_KILLS = 20;
+/** Expected sightings a classic-db rate counts as at least. */
+export const MIN_SIGHTINGS = 3;
+
+/** Corrections smaller than this share of the classic-db count are left out: they say nothing and only cost bytes. */
+export const MIN_CHANGE = 0.01;
+
+/** How many kills or catches a classic-db rate counts as in the blend. */
+export const priorWeight = (rate: number) => (rate > 0 ? Math.max(PRIOR_KILLS, MIN_SIGHTINGS / rate) : PRIOR_KILLS);
 /** Kills a mob classic-db does not know needs before its Forever counts are used on their own. */
 export const MIN_KILLS = 20;
 /** Catches a zone needs before its recorded mix counts, as AzerothAngler marks thinner zones. */
@@ -79,8 +89,8 @@ export function averageStacks(rows: LootRow[]): Map<number, number> {
 
 /**
  * What to add to classic-db's expected count per item (`classic`: own loot and shared tables together) to reach the
- * blend with Forever's counts, for the items `counts` accepts. An item Forever never saw changes only when Forever
- * should have seen it at least once, so rare drops keep their classic-db rate until the kills say something about them.
+ * blend with Forever's counts, for the items `counts` accepts. An item Forever never saw counts as seen in none of
+ * the kills, which moves a rare item barely, since its classic-db rate counts for many kills.
  */
 export function lootCorrections(
   classic: Map<number, number>,
@@ -95,8 +105,10 @@ export function lootCorrections(
     const stack = stacks.get(item) ?? 1;
     const expected = classic.get(item) ?? 0;
     const [drops, corpses] = seen[item] ?? [0, kills];
-    if (!seen[item] && corpses * (expected / stack) < 1) continue;
-    out.set(item, blend(drops, corpses, expected / stack) * stack - expected);
+    const rate = expected / stack;
+    const weight = priorWeight(rate);
+    const change = ((drops + weight * rate) / (corpses + weight)) * stack - expected;
+    if (Math.abs(change) >= MIN_CHANGE * expected) out.set(item, change);
   }
   return out;
 }

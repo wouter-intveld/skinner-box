@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   MIN_CATCHES,
+  MIN_SIGHTINGS,
   PRIOR_KILLS,
   averageStacks,
   blend,
@@ -43,11 +44,20 @@ test("a seen item moves to the blend, in units of its average stack", () => {
   expect(0.6 + corrections.get(10)!).toBeCloseTo(blend(100, 180, 0.3) * 2);
 });
 
-test("an unseen common item drops toward zero, while an unseen rare item keeps its classic-db rate", () => {
+test("an unseen common item drops toward zero, while an unseen rare item barely moves", () => {
   const seen: Seen = { 10: [50, 200] };
   const corrections = lootCorrections(new Map([[11, 0.25], [12, 0.001]]), new Map(), seen, every);
   expect(0.25 + corrections.get(11)!).toBeCloseTo((PRIOR_KILLS * 0.25) / (200 + PRIOR_KILLS));
-  expect(corrections.has(12)).toBe(false);
+  // 0.1% counts as 3000 kills, the three expected sightings, so 200 kills without one move it about 6%.
+  expect(0.001 + corrections.get(12)!).toBeCloseTo(MIN_SIGHTINGS / (200 + 3000), 8);
+  // After 20 kills without one, the move is under MIN_CHANGE and left out.
+  expect(lootCorrections(new Map([[12, 0.001]]), new Map(), { 10: [5, 20] }, every).has(12)).toBe(false);
+});
+
+test("one lucky sighting of a rare item barely lifts it", () => {
+  // A 0.05% drop seen once in 14 kills: the old 20-kill prior made that 1 in 34, about 3%.
+  const corrections = lootCorrections(new Map([[12, 0.0005]]), new Map(), { 12: [1, 14] }, every);
+  expect(0.0005 + corrections.get(12)!).toBeCloseTo((1 + MIN_SIGHTINGS) / (14 + 6000), 8);
 });
 
 test("an item only Forever drops is added at its blended rate", () => {
