@@ -1,6 +1,18 @@
 # Skinner Box
 
-A local web app that ranks WoW Forever zones by gold per hour, for mob farming, herbalism, mining and fishing. It combines live auction house prices with Classic loot and spawn data.
+Find out where to farm in WoW Forever. Skinner Box ranks zones by gold per hour for mobs, herbs, ore and fishing, using live auction house prices, Classic loot and spawn data, and drops counted by Forever players.
+
+![Herb zones ranked by gold per hour, with the income breakdown, best loot and node map of the top zone](docs/ranking.webp)
+
+- **Rank zones** by expected income for your level or skill, your pace and your auction house.
+- **See where the gold comes from:** coin, vendor and auction income, the best loot, and the spawns on the map.
+- **Search for an item or mob** to find the best zones to farm it.
+- **Compare** up to three zones side by side.
+- **Save and share** farms as favorites and links.
+
+![Zones to farm Black Lotus, with its spots on the map and its price history](docs/target.webp)
+
+The amounts are estimates. [Scoring](#scoring) explains how they are calculated and what they leave out.
 
 ## Run with Docker
 
