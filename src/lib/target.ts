@@ -3,7 +3,7 @@ import type { Source, World, Zone } from "./world";
 
 export interface TargetSource extends Placement {
   /** Expected number of the target item per kill, gather, cast or pool. */
-  perAction: number;
+  unitsPerAction: number;
 }
 
 export interface TargetZone {
@@ -31,14 +31,17 @@ export function mobZones(world: World, mobId: number, rates: Rates): TargetZone[
       const zone = zoneById.get(id);
       if (!zone) return [];
       const kills = Math.min(rates.mob, availability({ source: mob, spawns }));
-      const sources = [{ source: mob, spawns, catches: 1, perAction: 1 }];
+      const sources = [{ source: mob, spawns, catches: 1, unitsPerAction: 1 }];
       return [{ zone, spawns, actionsPerHour: kills, perHour: kills, sources, respawnLimited: kills < rates.mob }];
     })
     .sort((a, b) => b.spawns - a.spawns);
 }
 
-/** A source with the expected count per kill, gather, catch or pool, before the fishing skill applies. */
-export type ItemSource = Pick<TargetSource, "source" | "perAction">;
+/** A source with the expected number of the item per kill, gather, catch or pool, before the fishing skill applies. */
+export interface ItemSource {
+  source: Source;
+  units: number;
+}
 
 function expectedCount(source: Source, item: number, tables: Map<number, number>): number {
   let n = source.loot.find(([id]) => id === item)?.[1] ?? 0;
@@ -58,8 +61,8 @@ export function itemSources(world: World, item: number): ItemSource[] {
   }
   const found: ItemSource[] = [];
   for (const source of world.sources) {
-    const perAction = expectedCount(source, item, tables);
-    if (perAction > 0) found.push({ source, perAction });
+    const units = expectedCount(source, item, tables);
+    if (units > 0) found.push({ source, units });
   }
   return found;
 }
@@ -93,14 +96,14 @@ export function targetZones(
 ): TargetZone[] {
   const onlyUnranked = found.every(isUnranked);
   const counted = found.filter((s) => (onlyUnranked || !isUnranked(s)) && (includeMobs || s.source.kind !== "mob"));
-  const perCatch = new Map(counted.map((s) => [s.source, s.perAction]));
-  const byZone = placements(world, perCatch.keys(), fishing);
+  const units = new Map(counted.map((s) => [s.source, s.units]));
+  const byZone = placements(world, units.keys(), fishing);
 
   const results: TargetZone[] = [];
   for (const zone of world.zones) {
     const placed = byZone.get(zone.id);
     if (!placed) continue;
-    const sources: TargetSource[] = placed.map((p) => ({ ...p, perAction: p.catches * perCatch.get(p.source)! }));
+    const sources: TargetSource[] = placed.map((p) => ({ ...p, unitsPerAction: p.catches * units.get(p.source)! }));
     const spawns = sources.reduce((sum, s) => sum + s.spawns, 0);
     // Sources of one kind weigh by how often they respawn; kinds share the hour by their number of spawns.
     const kinds = [...new Set(sources.map((s) => s.source.kind))].map((kind) => {
@@ -110,13 +113,13 @@ export function targetZones(
       return {
         share: same.reduce((sum, s) => sum + s.spawns, 0) / spawns,
         actions,
-        perAction: same.reduce((sum, s) => sum + availability(s) * s.perAction, 0) / available,
+        perAction: same.reduce((sum, s) => sum + availability(s) * s.unitsPerAction, 0) / available,
         limited: actions < rates[kind],
       };
     });
     const actionsPerHour = kinds.reduce((sum, k) => sum + k.share * k.actions, 0);
     const perHour = kinds.reduce((sum, k) => sum + k.share * k.actions * k.perAction, 0);
-    sources.sort((a, b) => availability(b) * b.perAction - availability(a) * a.perAction);
+    sources.sort((a, b) => availability(b) * b.unitsPerAction - availability(a) * a.unitsPerAction);
     results.push({ zone, spawns, actionsPerHour, perHour, sources, respawnLimited: kinds.some((k) => k.limited) });
   }
   const key = (z: TargetZone) => (sort === "spawns" ? z.spawns : z.perHour);

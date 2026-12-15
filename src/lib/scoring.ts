@@ -43,7 +43,8 @@ export interface Placement {
 }
 
 export interface SourceShare extends Placement {
-  perAction: number;
+  /** Value per kill, gather, cast or pool. */
+  copperPerAction: number;
 }
 
 /** What one kill or gather in a zone yields on average, before prices. */
@@ -190,9 +191,9 @@ export const respawnsPerHour = (sources: Spots[]): number | undefined =>
 
 /** Keep the chosen fishing area first on the map and list. Rank other sources by uncapped value per action. */
 export function sourceShares(sources: Placement[], value: SourceValuer): SourceShare[] {
-  const shares = sources.map((s) => ({ ...s, perAction: s.catches * value(s.source) }));
+  const shares = sources.map((s) => ({ ...s, copperPerAction: s.catches * value(s.source) }));
   const chosen = shares[0]?.source.kind === "fish" ? shares.shift() : undefined;
-  shares.sort((a, b) => b.perAction - a.perAction);
+  shares.sort((a, b) => b.copperPerAction - a.copperPerAction);
   if (chosen) shares.unshift(chosen);
   return shares;
 }

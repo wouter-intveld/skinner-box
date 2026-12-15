@@ -94,9 +94,6 @@
   $effect(() => onzones(zones.map((z) => z.zone.id)));
   const detail = $derived(zones.find((z) => z.zone.id === view.zone) ?? zones[0]);
   const value = $derived(sourceValuer(world, book.prices));
-  const shares = $derived(
-    (detail?.sources ?? []).map((s) => ({ ...s, perAction: s.catches * value(s.source) })),
-  );
   const kills = $derived(mob ? (detail?.actionsPerHour ?? rates.mob) : rates.mob);
   const mobDrops = $derived(
     mob ? itemYields(new Map(sourceLoot(mob, world)), world, book.prices, kills).slice(0, SHOWN_DROPS) : [],
@@ -239,7 +236,7 @@
         {/if}
       {/snippet}
       {#snippet map()}
-        <ZoneMap zone={detail.zone.id} sources={shares} {ranks} bind:highlight />
+        <ZoneMap zone={detail.zone.id} sources={detail.sources} {ranks} bind:highlight />
         {#if !mob}
           <h3>{detail.zone.name} · sources</h3>
           <ul class="sources">
@@ -251,7 +248,7 @@
                 {#if url}<a href={url} target="_blank" rel="noreferrer">{s.source.name}</a>{:else}<span>{s.source.name}</span>{/if}
                 <span class="meta">{describeSource(s.source)}</span>
                 <span class="meta">{describeSpawns(s.source, s.spawns, s.perHour)}</span>
-                <span class="odds">{formatExpected(s.perAction, KIND_TEXT[s.source.kind].action)}</span>
+                <span class="odds">{formatExpected(s.unitsPerAction, KIND_TEXT[s.source.kind].action)}</span>
               </li>
             {/each}
           </ul>

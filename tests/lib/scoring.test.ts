@@ -109,7 +109,7 @@ test("shared loot tables count with their expected rolls in zones and per kill",
   expect(itemYields(zone.yield.unitsPerAction, shared, prices, RATE)[0].perHour).toBeCloseTo(60);
   expect(zone.coinPerHour).toBe(600);
   expect(zone.goldPerHour).toBeCloseTo(60 * (10 + 100 * (1 - AH_CUT)));
-  expect(sourceShares(zone.yield.sources, sourceValuer(shared, prices))[0].perAction).toBeCloseTo(10 + 100 * (1 - AH_CUT));
+  expect(sourceShares(zone.yield.sources, sourceValuer(shared, prices))[0].copperPerAction).toBeCloseTo(10 + 100 * (1 - AH_CUT));
 });
 
 test("pool coin counts once per pool in source value and frequent income", () => {
@@ -160,7 +160,7 @@ describe("loot traversal invariants", () => {
 
   test("target quantities match the expanded source loot", () => {
     for (const id of [100, 200, 300, 400]) {
-      const found = new Map(itemSources(loot, id).map((s) => [s.source, s.perAction]));
+      const found = new Map(itemSources(loot, id).map((s) => [s.source, s.units]));
       for (const source of loot.sources) {
         const expected = new Map(sourceLoot(source, loot)).get(id);
         if (expected === undefined) expect(found.has(source)).toBe(false);
@@ -460,7 +460,7 @@ describe("fishing", () => {
     // At skill 100 the coast catches 5% of casts (5 copper per cast), the lake every cast (10 copper).
     const [coast] = fishAt("fish", 100);
     const shares = sourceShares(coast.yield.sources, sourceValuer(water, none));
-    expect(shares.map((s) => [s.source.name, s.perAction])).toEqual([
+    expect(shares.map((s) => [s.source.name, s.copperPerAction])).toEqual([
       ["Poor lake", 10],
       ["Rich coast", expect.closeTo(5, 6)],
     ]);

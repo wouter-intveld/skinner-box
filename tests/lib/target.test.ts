@@ -131,7 +131,7 @@ test("open water counts per cast at the catch chance of the fishing skill", () =
   const steppes = eelZones(375).find((z) => z.zone.name === "Steppes")!;
   const water = steppes.sources.find((s) => s.source.kind === "fish")!;
   expect(water.catches).toBeCloseTo(0.5);
-  expect(water.perAction).toBeCloseTo(0.25);
+  expect(water.unitsPerAction).toBeCloseTo(0.25);
   expect(sourcesIn(eelZones(375))).toEqual([
     ["Shallows", ["Eel school"]],
     ["Steppes", ["Eel school", "Steppes water"]],

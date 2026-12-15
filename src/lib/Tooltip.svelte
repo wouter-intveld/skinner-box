@@ -100,7 +100,7 @@
         </div>
       {/if}
     {:else}
-      {@const { source: s, spawns, perHour, catches, perAction } = tooltip.tip.share}
+      {@const { source: s, spawns, perHour, catches } = tooltip.tip.placement}
       {@const text = KIND_TEXT[s.kind]}
       {@const coin = coinOf(s, world)}
       <!-- Open water loot is per catch, while its value per cast counts the casts that catch nothing. -->
@@ -111,6 +111,7 @@
           return { id, n, item: world.items[id], each, value: n * each };
         })
         .sort((a, b) => b.value - a.value)}
+      {@const total = drops.reduce((sum, d) => sum + d.value, coin)}
       <p class="name" style:color={s.kind !== "mob" ? "#fff" : s.hostile ? "#ff2020" : "#ffd100"}>{s.name}</p>
       {#if s.kind === "mob"}
         <p>Level {s.level[0]}{s.level[1] !== s.level[0] ? `-${s.level[1]}` : ""}{s.elite ? " (Elite)" : ""}</p>
@@ -125,7 +126,7 @@
         <p>Requires {text.skill}{s.skill ? ` (${s.skill})` : ""}</p>
         <p class="dim">{spawns} spots in this zone, about {formatCount(perHour ?? spawns)} nodes per hour</p>
       {/if}
-      <p class="money-line gold">Per {text.action}: <Money copper={perAction} /></p>
+      <p class="money-line gold">Per {text.action}: <Money copper={catches * total} /></p>
       {#if drops.length}
         <table class="drops">
           <thead>

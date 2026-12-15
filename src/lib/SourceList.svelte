@@ -57,7 +57,7 @@
           {describeSource(s.source)} · {describeSpawns(s.source, s.spawns, s.perHour)}{s.source.kind === "fish" ? ` · ${formatPercent(s.catches)} catch` : ""}
         </span>
       </span>
-      <Money copper={s.perAction} />
+      <Money copper={s.copperPerAction} />
     </li>
   {/each}
 </ul>

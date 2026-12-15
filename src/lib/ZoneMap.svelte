@@ -1,6 +1,6 @@
 <script lang="ts">
   import Pin, { RANK_RINGS } from "./Pin.svelte";
-  import type { SourceShare } from "./scoring";
+  import type { Placement } from "./scoring";
   import { ZoneSpawnLoader } from "./spawns.svelte";
   import { hideTip, moveTip, showTip } from "./tooltip.svelte";
   import { zoneMapUrl } from "./urls";
@@ -11,7 +11,7 @@
     sources,
     ranks,
     highlight = $bindable(),
-  }: { zone: number; sources: SourceShare[]; ranks: Map<string, number>; highlight: string | undefined } = $props();
+  }: { zone: number; sources: Placement[]; ranks: Map<string, number>; highlight: string | undefined } = $props();
 
   const spawnLoader = new ZoneSpawnLoader();
   $effect(() => {
@@ -21,7 +21,7 @@
   const spawnError = $derived(spawnLoader.error(zone));
 
   interface Layer {
-    share: SourceShare;
+    placement: Placement;
     key: string;
     points: Point[];
     /** Open water has no spawn points; a subzone the map outlines shows as an area instead. */
@@ -30,24 +30,24 @@
 
   const layers: Layer[] = $derived(
     sources
-      .map((share) => ({
-        share,
-        key: sourceKey(share.source),
-        points: spawns[sourceKey(share.source)] ?? [],
-        rect: share.source.kind === "fish" ? share.source.rect : undefined,
+      .map((placement) => ({
+        placement,
+        key: sourceKey(placement.source),
+        points: spawns[sourceKey(placement.source)] ?? [],
+        rect: placement.source.kind === "fish" ? placement.source.rect : undefined,
       }))
       .reverse(),
   );
-  const shareByKey = $derived(new Map(layers.map((l) => [l.key, l.share])));
+  const placementByKey = $derived(new Map(layers.map((l) => [l.key, l.placement])));
   const lit = $derived(highlight === undefined ? undefined : layers.find((l) => l.key === highlight));
 
   function hover(e: MouseEvent) {
     const key = (e.target as Element).closest(".spot, .area")?.closest<HTMLElement>(".layer")?.dataset.key;
-    const share = key ? shareByKey.get(key) : undefined;
-    if (!share) return leave();
+    const placement = key ? placementByKey.get(key) : undefined;
+    if (!placement) return leave();
     if (highlight === key) return moveTip(e);
     highlight = key;
-    showTip({ kind: "source", share }, e);
+    showTip({ kind: "source", placement }, e);
   }
 
   function leave() {
@@ -86,7 +86,7 @@
 
 {#snippet spots(layer: Layer, overlay: boolean)}
   {@const rank = ranks.get(layer.key)}
-  {@const source = layer.share.source}
+  {@const source = layer.placement.source}
   <div
     class="layer"
     class:node={source.kind !== "mob"}
