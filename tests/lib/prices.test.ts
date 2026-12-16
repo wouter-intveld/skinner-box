@@ -244,6 +244,14 @@ describe("fetchJson", () => {
     expect(await entries.get(URL)!.json()).toEqual({ n: "live" });
   });
 
+  test("does not take an expired response from the browser's own cache, as a restored tab would", async () => {
+    const entries = fakeCaches();
+    globalThis.fetch = (async (_url: string, init?: RequestInit) =>
+      new Response(init?.cache === "no-cache" ? '{"n":"live"}' : '{"n":"expired"}')) as unknown as typeof fetch;
+    expect(await fetchJson(URL, "prices", named)).toEqual({ n: "live" });
+    expect(await entries.get(URL)!.json()).toEqual({ n: "live" });
+  });
+
   for (const fail of ["open", "match", "put"] as const) {
     test(`falls back to the network when cache ${fail} fails`, async () => {
       fakeCaches(fail);

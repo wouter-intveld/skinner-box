@@ -242,8 +242,12 @@ async function cachedJson<T>(cache: Cache, url: string, parse: Parse<T>): Promis
   }
 }
 
+/**
+ * Always checks with tk.gg. By default a browser that restores a tab reuses its stored response however
+ * old it is, and `store` would then stamp those prices as just fetched.
+ */
 async function download(url: string, what: string): Promise<Response> {
-  const res = await fetch(url);
+  const res = await fetch(url, { cache: "no-cache" });
   if (!res.ok) throw new Error(`${what}: HTTP ${res.status}`);
   return res;
 }
