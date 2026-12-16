@@ -10,6 +10,8 @@ export interface Prefs {
   targetMobs: boolean;
   /** Session length for the expected yields; display only, never part of scoring, links or favorites. */
   sessionMinutes: number;
+  /** Whether the user finished or skipped the tour, or used the app before it had one. */
+  tourSeen: boolean;
 }
 
 export const DEFAULT_MARKET = "eu-2-111";
@@ -93,9 +95,9 @@ export function parseSettings(s: Fields): Settings {
 export function parsePrefs(raw: string | null): Prefs {
   let saved: unknown;
   try {
-    saved = JSON.parse(raw ?? "{}");
+    saved = JSON.parse(raw ?? "null");
   } catch {
-    saved = {};
+    saved = null;
   }
   const p = isObject(saved) ? saved : {};
   return {
@@ -105,5 +107,7 @@ export function parsePrefs(raw: string | null): Prefs {
     targetSort: oneOf(p.targetSort, SORTS, DEFAULT_TARGET_SORT),
     targetMobs: typeof p.targetMobs === "boolean" ? p.targetMobs : DEFAULT_TARGET_MOBS,
     sessionMinutes: within(p.sessionMinutes, LIMITS.sessionMinutes) ? p.sessionMinutes : DEFAULT_SESSION_MINUTES,
+    // Preferences saved before the tour existed belong to someone who knows the app.
+    tourSeen: typeof p.tourSeen === "boolean" ? p.tourSeen : isObject(saved),
   };
 }

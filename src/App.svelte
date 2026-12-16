@@ -11,6 +11,7 @@
   import TargetSearch from "./lib/TargetSearch.svelte";
   import TargetView from "./lib/TargetView.svelte";
   import Tooltip from "./lib/Tooltip.svelte";
+  import TourCard from "./lib/TourCard.svelte";
   import Workspace from "./lib/Workspace.svelte";
   import ZoneComparison from "./lib/ZoneComparison.svelte";
   import ZoneGrid from "./lib/ZoneGrid.svelte";
@@ -39,6 +40,7 @@
   import { SESSION_PRESETS, forSession, formatCount } from "./lib/session";
   import { createSettings } from "./lib/settings.svelte";
   import { itemFarm, itemSources, type Target } from "./lib/target";
+  import { Tour, openedFromLink, stopsOn } from "./lib/tour.svelte";
   import { TsmAverages } from "./lib/tsm.svelte";
   import { viewActions } from "./lib/viewActions";
   import { sourceKey, type FarmKind, type World } from "./lib/world";
@@ -60,7 +62,9 @@
   let highlight: string | undefined = $state();
 
   // Links and history decide what this tab shows; only deliberate edits below also change saved preferences.
-  const nav = new Navigation(browserHistory(), saved);
+  const port = browserHistory();
+  const fromLink = openedFromLink(port.search, saved());
+  const nav = new Navigation(port, saved);
   $effect(() => nav.listen());
   // Saved farms are a separate list in this browser, so opening one changes the view and never the preferences.
   const favorites = setFavorites(new FavoriteList(browserFavorites()));
@@ -182,8 +186,28 @@
     customInput?.select();
   }
 
+  const tour = new Tour(() => set("tourSeen", true));
+  let tourCard: TourCard | undefined = $state();
+  let tourDue = !live.tourSeen;
+  // Waits for everything it points at. A shared farm needs only the right prices.
+  $effect(() => {
+    if (!tourDue || !world || !book || !view || !market.groups.length) return;
+    tourDue = false;
+    tour.start(fromLink ? ["market"] : stopsOn(view));
+  });
+
+  function replayTour() {
+    if (!view) return;
+    tourDue = false;
+    tour.start(stopsOn(view));
+    tourCard?.focus();
+  }
+
   const age = (t: number) => `${Math.max(0, Math.round((market.now - t) / 60000))} min ago`;
 </script>
+
+<!-- First in the page, so the keyboard reaches the card before what it describes. -->
+<TourCard {tour} bind:this={tourCard} />
 
 <header>
   <div class="brand">
@@ -199,7 +223,7 @@
       <FavoritesMenu {favorites} {world} ongo={(next) => nav.go(next)} />
     </div>
   {/if}
-  <label class="market">
+  <label class="market" class:tour-stop={tour.stop === "market"}>
     <span>Auction house</span>
     <select value={live.marketKey} onchange={(e) => set("marketKey", e.currentTarget.value)} disabled={market.groups.length === 0}>
       {#each market.groups as group (group.label)}
@@ -216,7 +240,7 @@
 
 <section class="controls">
   {#if filter}
-  <div class="tabs" role="tablist">
+  <div class="tabs" class:tour-stop={tour.stop === "farm"} role="tablist">
     {#each KINDS as k (k)}
       <button role="tab" data-label={KIND_TEXT[k].label} aria-selected={filter.kind === k} class:active={filter.kind === k} onclick={() => switchKind(k)}>
         {KIND_TEXT[k].label}
@@ -225,7 +249,7 @@
   </div>
 
   {#if usesLevels(filter.kind)}
-    <label>Level
+    <label class:tour-stop={tour.stop === "farm"}>Level
       <input type="number" min={LIMITS.level.min} max={LIMITS.level.max} value={filter.minLevel} aria-label="Minimum level" oninput={(e) => edit({ minLevel: e.currentTarget.valueAsNumber })} onchange={(e) => settle(e.currentTarget, filter.minLevel)} />
       –
       <input type="number" min={LIMITS.level.min} max={LIMITS.level.max} value={filter.maxLevel} aria-label="Maximum level" oninput={(e) => edit({ maxLevel: e.currentTarget.valueAsNumber })} onchange={(e) => settle(e.currentTarget, filter.maxLevel)} />
@@ -234,7 +258,7 @@
   {/if}
   {#if usesSkill(filter.kind)}
     {@const limit = skillLimit(filter.kind)}
-    <label>{KIND_TEXT[filter.kind].skill}
+    <label class:tour-stop={tour.stop === "farm"}>{KIND_TEXT[filter.kind].skill}
       <input type="number" min={limit.min} max={limit.max} step={limit.step} value={filter.skill} oninput={(e) => edit({ skill: e.currentTarget.valueAsNumber })} onchange={(e) => settle(e.currentTarget, filter.skill)} />
     </label>
   {/if}
@@ -251,7 +275,7 @@
   </fieldset>
   {/if}
   {#each rateKinds as k (k)}
-    <label class="rate">
+    <label class="rate" class:tour-stop={tour.stop === "pace"}>
       {live.rates[k]} {KIND_TEXT[k].rate}/hour
       <input type="range" min={LIMITS.actionsPerHour.min} max={LIMITS.actionsPerHour.max} step={LIMITS.actionsPerHour.step} value={live.rates[k]} oninput={(e) => setRate(k, e.currentTarget.valueAsNumber)} />
     </label>
@@ -373,14 +397,16 @@
 {:else}
   {@const icons = book.icons}
   <main>
-    <ZoneGrid
-      {picker}
-      {mode}
-      {minutes}
-      selected={detail?.zone.id}
-      href={(zone) => encodeFarmQuery({ ...view, zone })}
-      onselect={(zone) => nav.go({ ...view, zone })}
-    />
+    <div class:tour-stop={tour.stop === "results"}>
+      <ZoneGrid
+        {picker}
+        {mode}
+        {minutes}
+        selected={detail?.zone.id}
+        href={(zone) => encodeFarmQuery({ ...view, zone })}
+        onselect={(zone) => nav.go({ ...view, zone })}
+      />
+    </div>
 
     {#if picker.compared.length > 1}
       <ZoneComparison {picker} kind={view.filter.kind} {minutes} {mode} />
@@ -438,6 +464,7 @@
 
 <footer>
   Prices: <a href="https://auctionhouse.tk.gg/data/" target="_blank" rel="noreferrer">auctionhouse.tk.gg</a> · Averages: Pricing data from <a href="https://tradeskillmaster.com" target="_blank" rel="noreferrer">TradeSkillMaster</a> · Loot: cmangos classic-db blended with <a href="https://github.com/foreverfraddons/forever-db" target="_blank" rel="noreferrer">forever-db</a> kill counts · Catches: <a href="https://azerothangler.com/catch-rates" target="_blank" rel="noreferrer">AzerothAngler</a> (Wowhead) · Spawns: pfQuest, forever-db · AH cut 5% applied, sales capped at 24h volume
+  · <button type="button" class="tour" onclick={replayTour}>Show the tour</button>
   <details>
     <summary>About and licenses</summary>
     <p>
@@ -700,6 +727,9 @@
     padding: 1rem 2rem 2rem;
     color: var(--muted);
     font-size: 0.8rem;
+  }
+  .tour {
+    text-decoration: underline;
   }
   footer details {
     margin-top: 0.5rem;

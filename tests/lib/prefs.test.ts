@@ -19,6 +19,7 @@ test("starts from defaults without saved data", () => {
     targetSort: "spawns",
     targetMobs: false,
     sessionMinutes: 60,
+    tourSeen: false,
   });
 });
 
@@ -41,6 +42,7 @@ test("valid saved preferences survive a save and load round trip", () => {
     targetSort: "rate",
     targetMobs: true,
     sessionMinutes: 45,
+    tourSeen: true,
   };
   expect(parsePrefs(JSON.stringify(saved))).toEqual(saved);
   expect(parsePrefs(JSON.stringify(parsePrefs(JSON.stringify(saved))))).toEqual(saved);
@@ -119,9 +121,10 @@ test("replaces invalid fields with defaults and keeps the valid ones", () => {
     target: { kind: "mob" },
     targetSort: "price",
     targetMobs: 1,
+    tourSeen: "no",
   };
-  expect(parsePrefs(JSON.stringify(saved))).toEqual({ ...defaults, settings: { ...defaults.settings, maxLevel: 58 } });
-  expect(parsePrefs('{"settings": [], "marketKey": "eu-2-110"}')).toEqual({ ...defaults, marketKey: "eu-2-110" });
+  expect(parsePrefs(JSON.stringify(saved))).toEqual({ ...defaults, settings: { ...defaults.settings, maxLevel: 58 }, tourSeen: true });
+  expect(parsePrefs('{"settings": [], "marketKey": "eu-2-110"}')).toEqual({ ...defaults, marketKey: "eu-2-110", tourSeen: true });
 });
 
 test("skinning skill reaches what level 63 mobs need, which herbalism cannot", () => {

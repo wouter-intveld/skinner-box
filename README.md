@@ -53,6 +53,10 @@ GitHub stops the nightly run after 60 days without activity in the repository. E
 
 Favorites and preferences belong to the address of the site, so visitors lose them when the address changes.
 
+## First visit
+
+A short tour points new visitors to the auction house, the kind of farm with its level or skill, the pace and the ranked zones. Someone who opens a shared farm sees only the auction house step, since a link does not carry the sender's prices. The tour does not return after it is finished or skipped, and browsers with saved preferences from before the tour do not get it. **Show the tour** in the footer starts it again.
+
 ## Links
 
 The address bar always describes the farm on screen, so a link, a refresh, a new tab and the Back and Forward buttons all show the same farm. **Copy link** next to the zone or target name copies it; when the browser blocks the clipboard, select the link that appears instead.

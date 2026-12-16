@@ -22,8 +22,8 @@ export function createSettings(storage: Pick<Storage, "getItem" | "setItem"> = {
 
   const saved = () => read() ?? parsePrefs(null);
   // Navigation owns the current farm. Only these tab inputs survive a view change.
-  const { marketKey, sessionMinutes, targetSort, targetMobs, settings: { rates } } = saved();
-  const live = $state({ marketKey, sessionMinutes, targetSort, targetMobs, rates });
+  const { marketKey, sessionMinutes, targetSort, targetMobs, tourSeen, settings: { rates } } = saved();
+  const live = $state({ marketKey, sessionMinutes, targetSort, targetMobs, tourSeen, rates });
 
   // Return the same snapshot for navigation decisions. Never overwrite preferences we could not read.
   function update(merge: (latest: Prefs) => Prefs): Prefs {
