@@ -32,7 +32,10 @@ export interface MarketGroup {
 }
 
 export interface PriceBook {
+  /** The oldest of `snapshots`. */
   snapshot: number;
+  /** The snapshot time of each house, in the order the houses were given. */
+  snapshots: number[];
   prices: Map<number, MarketPrice>;
   icons: Map<number, string>;
 }
@@ -138,37 +141,54 @@ export function marketGroups(markets: Market[]): MarketGroup[] {
   });
 }
 
-export async function fetchPrices(keys: string[]): Promise<PriceBook> {
-  const overviews = await Promise.all(keys.map((key) => fetchJson(`${API}/m/${key}`, `tk.gg prices for ${key}`, parseOverview)));
+/** The prices of some houses. `latest` holds the newest snapshot known per house: older cached prices are not used. */
+export async function fetchPrices(keys: string[], latest: ReadonlyMap<string, number> = new Map()): Promise<PriceBook> {
+  const overviews = await Promise.all(
+    keys.map((key) => {
+      const snapshot = latest.get(key);
+      const newest = snapshot ? { snapshot, of: snapshotOf } : undefined;
+      return fetchJson(`${API}/m/${key}`, `tk.gg prices for ${key}`, parseOverview, newest);
+    }),
+  );
   return toPriceBook(...overviews);
+}
+
+const snapshotOf = (overview: Overview) => overview.t ?? 0;
+
+/** The newest snapshot known of a response, and how to read the snapshot of a cached one. */
+interface Newest<T> {
+  snapshot: number;
+  of: (value: T) => number;
 }
 
 /** Requests still running, by URL, so concurrent callers share one download and its result. */
 const inFlight = new Map<string, Promise<unknown>>();
 
 /**
- * Fetches a tk.gg response, kept for an hour in the Cache API where the browser offers it.
+ * Fetches a tk.gg response, kept for an hour in the Cache API where the browser offers it, or until `newest`
+ * names a later snapshot. tk.gg then gets that snapshot in the URL, so no cache in between answers with an older one.
  * The cache only saves requests: when it fails, the response comes from the network.
  * Only bodies that `parse` accepts are cached or served from the cache.
  * A call for a URL that is still loading shares that request, so every URL has one parser.
  */
-export function fetchJson<T>(url: string, what: string, parse: Parse<T>): Promise<T> {
-  const pending = inFlight.get(url);
+export function fetchJson<T>(url: string, what: string, parse: Parse<T>, newest?: Newest<T>): Promise<T> {
+  const source = newest ? `${url}?v=${newest.snapshot}` : url;
+  const pending = inFlight.get(source);
   if (pending) return pending as Promise<T>;
-  const request = loadJson(url, what, parse).finally(() => inFlight.delete(url));
-  inFlight.set(url, request);
+  const request = loadJson(url, source, what, parse, newest).finally(() => inFlight.delete(source));
+  inFlight.set(source, request);
   return request;
 }
 
-async function loadJson<T>(url: string, what: string, parse: Parse<T>): Promise<T> {
+async function loadJson<T>(url: string, source: string, what: string, parse: Parse<T>, newest?: Newest<T>): Promise<T> {
   const cache = await openCache();
   if (cache) {
     const hit = await cachedJson(cache, url, parse);
-    if (hit !== undefined) return hit;
+    if (hit !== undefined && (!newest || newest.of(hit) >= newest.snapshot)) return hit;
   }
 
   const startedAt = Date.now();
-  const body = await (await download(url, what)).text();
+  const body = await (await download(source, what)).text();
   const value = decode(body, parse, what);
   if (cache) await store(cache, url, body, startedAt);
   return value;
@@ -280,7 +300,8 @@ export function toPriceBook(...overviews: Overview[]): PriceBook {
   for (const [id, { ask, vol24, value24 }] of totals) {
     if (ask !== null) prices.set(id, { ask, vol24, sold24: vol24 > 0 ? Math.round(value24 / vol24) : 0 });
   }
-  return { snapshot: Math.min(...overviews.map((o) => o.t ?? 0)), prices, icons };
+  const snapshots = overviews.map(snapshotOf);
+  return { snapshot: Math.min(...snapshots), snapshots, prices, icons };
 }
 
 /** The same book with TSM's average on every price it knows. */

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import type { LiveHandlers } from "../../src/lib/live";
 import { MarketPrices } from "../../src/lib/market.svelte";
 import type { Market } from "../../src/lib/prices";
 
@@ -216,6 +217,22 @@ function clock(start = 0) {
   return c;
 }
 
+/** tk.gg's live connection, with the test sending the messages. */
+function live() {
+  const l = {
+    opens: 0,
+    ended: 0,
+    handlers: undefined as LiveHandlers | undefined,
+    connect: (handlers: LiveHandlers) => {
+      l.opens++;
+      l.handlers = handlers;
+      return () => void l.ended++;
+    },
+    announce: (key: string, t: number) => l.handlers?.snapshot({ key, t }),
+  };
+  return l;
+}
+
 class Tab extends EventTarget {
   visibilityState: DocumentVisibilityState = "visible";
   show(state: DocumentVisibilityState) {
@@ -228,8 +245,8 @@ class Tab extends EventTarget {
   }
 }
 
-async function loadedAtStart(c: ReturnType<typeof clock>) {
-  const m = new MarketPrices(c);
+async function loadedAtStart(c: ReturnType<typeof clock>, l = live()) {
+  const m = new MarketPrices(c, l.connect);
   await withMarkets(m);
   const load = m.load("eu-2-111");
   (await net.next("/m/eu-2-111")).answer(overview(111));
@@ -347,9 +364,141 @@ test("a failed timed reload waits 15 minutes for the next one, unless the tab is
   expect(net.requests("/m/eu-2-111")).toBe(4);
 });
 
+test("a new snapshot of the market on screen loads at once, others and repeats do not", async () => {
+  const l = live();
+  const m = await loadedAtStart(clock(), l);
+  m.listen(new Tab());
+
+  l.announce("eu-2-110", 500);
+  l.announce("eu-2-111", 111);
+  expect(m.pending).toBeUndefined();
+
+  l.announce("eu-2-111", 500);
+  expect(m.pending).toBe("eu-2-111");
+  const refresh = m.refreshStale();
+  (await net.next("/m/eu-2-111?v=500")).answer(overview(500));
+  await refresh;
+  expect(m.loaded?.book.snapshot).toBe(500);
+
+  l.announce("eu-2-111", 500);
+  expect(m.pending).toBeUndefined();
+});
+
+test("a hidden tab loads a new snapshot when it is returned to", async () => {
+  const l = live();
+  const m = await loadedAtStart(clock(), l);
+  const tab = new Tab();
+  m.listen(tab);
+  tab.show("hidden");
+  l.announce("eu-2-111", 500);
+  expect(m.pending).toBeUndefined();
+  tab.show("visible");
+  const refresh = m.refreshStale();
+  (await net.next("/m/eu-2-111?v=500")).answer(overview(500));
+  await refresh;
+  expect(m.loaded?.book.snapshot).toBe(500);
+});
+
+test("a snapshot that comes out while another loads is picked up on the next tick", async () => {
+  const c = clock();
+  const l = live();
+  const m = await loadedAtStart(c, l);
+  m.listen(new Tab());
+  l.announce("eu-2-111", 500);
+  const refresh = m.refreshStale();
+  const first = await net.next("?v=500");
+  l.announce("eu-2-111", 600);
+  first.answer(overview(500));
+  await refresh;
+  c.ticks[0]();
+  const second = m.refreshStale();
+  (await net.next("?v=600")).answer(overview(600));
+  await second;
+  expect(m.loaded?.book.snapshot).toBe(600);
+});
+
+test("a new snapshot that fails or comes back old is not asked for again every minute", async () => {
+  for (const [body, status] of [["busy", 503], [overview(111), 200]] as const) {
+    net = network();
+    const c = clock();
+    const l = live();
+    const m = await loadedAtStart(c, l);
+    m.listen(new Tab());
+    l.announce("eu-2-111", 500);
+    const refresh = m.refreshStale();
+    (await net.next("?v=500")).answer(body, status);
+    await refresh;
+    for (c.at = MINUTE; c.at < STALE; c.at += MINUTE) c.ticks[0]();
+    expect(m.pending).toBeUndefined();
+    expect(net.requests("?v=500")).toBe(1);
+  }
+});
+
+test("prices loaded before the market list are loaded again when the list names a newer snapshot", async () => {
+  const m = new MarketPrices(clock(), live().connect);
+  const early = m.load("eu-2-111");
+  (await net.next("/m/eu-2-111")).answer(overview(111));
+  await early;
+  const list = m.loadMarkets();
+  (await net.next("/markets")).answer({ houses: [{ ...house("eu-2-111", 2), snapshot: 500 }] });
+  await list;
+  const refresh = m.refreshStale();
+  (await net.next("/m/eu-2-111?v=500")).answer(overview(500));
+  await refresh;
+  expect(m.loaded?.book.snapshot).toBe(500);
+});
+
+test("houses of one market are each compared with their own snapshot", async () => {
+  const l = live();
+  const m = new MarketPrices(clock(), l.connect);
+  await withMarkets(m);
+  const load = m.load("all-eu-1");
+  (await net.next("/m/eu-2-110")).answer(overview(110));
+  (await net.next("/m/eu-2-113")).answer(overview(113));
+  await load;
+  m.listen(new Tab());
+  l.announce("eu-2-113", 113);
+  expect(m.pending).toBeUndefined();
+  l.announce("eu-2-110", 112);
+  const refresh = m.refreshStale();
+  (await net.next("/m/eu-2-110?v=112")).answer(overview(112));
+  (await net.next("/m/eu-2-113?v=113")).answer(overview(113));
+  await refresh;
+  expect(m.loaded?.book.snapshots).toEqual([112, 113]);
+});
+
+test("a lost connection opens again on the next visible tick and looks for missed snapshots", async () => {
+  const c = clock();
+  const l = live();
+  const m = await loadedAtStart(c, l);
+  const tab = new Tab();
+  const stop = m.listen(tab);
+  l.handlers?.opened();
+  expect(l.opens).toBe(1);
+  expect(net.requests("/markets")).toBe(1);
+
+  l.handlers?.closed();
+  tab.show("hidden");
+  c.at = MINUTE;
+  c.ticks[0]();
+  expect(l.opens).toBe(1);
+  tab.show("visible");
+  c.ticks[0]();
+  expect(l.opens).toBe(2);
+
+  l.handlers?.opened();
+  (await net.next("/markets")).answer({ houses: [{ ...house("eu-2-111", 2), snapshot: 500 }] });
+  (await net.next("/m/eu-2-111?v=500")).answer(overview(500));
+  await m.refreshStale();
+  expect(m.loaded?.book.snapshot).toBe(500);
+
+  stop();
+  expect(l.ended).toBe(1);
+});
+
 test("a refresh for a market switched away from does not block a refresh of the market selected again", async () => {
   const c = clock();
-  const m = new MarketPrices(c);
+  const m = new MarketPrices(c, live().connect);
   await withMarkets(m);
   let load = m.load("eu-2-110");
   (await net.next("/m/eu-2-110")).answer(overview(110));
@@ -382,7 +531,7 @@ test("a refresh for a market switched away from does not block a refresh of the 
 
 test("a failed refresh while the market list is down shows both failures", async () => {
   const c = clock();
-  const m = new MarketPrices(c);
+  const m = new MarketPrices(c, live().connect);
   const early = m.load("eu-2-111");
   (await net.next("/m/eu-2-111")).answer(overview(111));
   await early;
@@ -405,7 +554,7 @@ test("a failed refresh while the market list is down shows both failures", async
 
 test("the clock ticks once a minute until the listener is removed", () => {
   const c = clock(5);
-  const m = new MarketPrices(c);
+  const m = new MarketPrices(c, live().connect);
   expect(m.now).toBe(5);
   const stop = m.listen(new Tab());
   expect(c.ticks).toHaveLength(1);

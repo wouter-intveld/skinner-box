@@ -444,6 +444,23 @@ describe("fetchJson", () => {
       expect(await entries.get(PRICES)!.json()).toEqual(valid);
     });
 
+    test("cached prices are used until a later snapshot is known, which is then asked for by its time", async () => {
+      const entries = fakeCaches();
+      entries.set(PRICES, new Response(JSON.stringify(valid), { headers: { "x-fetched-at": String(Date.now()) } }));
+      const urls: string[] = [];
+      globalThis.fetch = (async (url: string) => {
+        urls.push(url);
+        return new Response(JSON.stringify({ ...valid, t: 2000 }));
+      }) as unknown as typeof fetch;
+      const snapshot = async (known: number) => (await fetchPrices(["eu-2-111"], new Map([["eu-2-111", known]]))).snapshot;
+      expect(await snapshot(1000)).toBe(1000);
+      expect(urls).toEqual([]);
+      expect(await snapshot(2000)).toBe(2000);
+      expect(await snapshot(2000)).toBe(2000);
+      expect((await prices()).snapshot).toBe(2000);
+      expect(urls).toEqual([`${PRICES}?v=2000`]);
+    });
+
     describe("all houses", () => {
       const serve = (bodies: Record<string, unknown>) => {
         globalThis.fetch = (async (url: string) => new Response(JSON.stringify(bodies[url]))) as unknown as typeof fetch;

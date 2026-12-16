@@ -34,7 +34,7 @@ Static Svelte 5 + TypeScript app (Vite, Bun) that ranks WoW Forever farming zone
 
 - Read tk.gg fields by name through the response's `f` array, as `toPriceBook` does, never by position. All prices and coin are in copper.
 - A tk.gg market key such as `eu-2-111` names one faction house; the `grp` field is the ruleset. Houses of one world are merged by `toPriceBook`.
-- tk.gg asks for at most one poll per market per hour. Keep `CACHE_MS` in `src/lib/prices.ts` at an hour or more.
+- tk.gg asks for at most one poll per market per hour, or a fetch when its WebSocket (`src/lib/live.ts`) announces a new snapshot. Keep `CACHE_MS` in `src/lib/prices.ts` at an hour or more, and ask for each announced snapshot once (`#asked` in `src/lib/market.svelte.ts`).
 - The Cache API exists only in secure contexts. `fetchJson` falls back to a plain fetch when the Cache API is missing or fails, so the app still works over plain HTTP on a LAN address. Keep that path working.
 - TradeSkillMaster's averages (`src/lib/tsm.ts`) come through `/tsm/{region}.csv`, proxied in both `nginx.conf` and `vite.config.ts`, and written as static files for the public site by `scripts/build-tsm.ts`; change the three together. Its terms require the footer credit and at most one download per update, so keep the nginx cache and the dated download of `build-tsm.ts`. `withAverages` joins them to the price book, and only `auctionSale` in `src/lib/scoring.ts` values items with them: listed items without sales in the last 24h. Keep them away from items that sold here, whose own sales say more about today.
 - When a change alters how value is scored, update the "Scoring" section of `README.md` in the same change.
