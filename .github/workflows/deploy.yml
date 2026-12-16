@@ -1,0 +1,43 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # TradeSkillMaster updates its region files shortly after midnight UTC.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    if: github.repository == 'wouter-intveld/skinner-box'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun test
+      - id: date
+        run: |
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      # Keeps the game data for a week and TradeSkillMaster's files for a day, whatever number of deploys that day has.
+      - uses: actions/cache@v6
+        with:
+          path: /tmp/skinner-box
+          key: downloads-${{ steps.date.outputs.week }}-${{ steps.date.outputs.day }}
+          restore-keys: downloads-${{ steps.date.outputs.week }}-
+      - run: bun run deploy
+        env:
+          TMPDIR: /tmp
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

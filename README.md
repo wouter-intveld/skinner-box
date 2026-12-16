@@ -1,5 +1,7 @@
 # Skinner Box
 
+**Open the app: [skinner-box.startribe.eu](https://skinner-box.startribe.eu)**
+
 Find out where to farm in WoW Forever. Skinner Box ranks zones by gold per hour for mobs, skinning, herbs, ore and fishing, using live auction house prices, Classic loot and spawn data, and drops counted by Forever players.
 
 ![Herb zones ranked by gold per hour, with the income breakdown, best loot and node map of the top zone](docs/ranking.webp)
@@ -16,7 +18,7 @@ The amounts are estimates. [Scoring](#scoring) explains how they are calculated 
 
 ## Run with Docker
 
-You only need Docker; Bun and Node are not required.
+To run your own copy, you only need Docker; Bun and Node are not required.
 
 ```sh
 git clone https://github.com/wouter-intveld/skinner-box.git
@@ -40,6 +42,16 @@ bun run dev
 ```
 
 `dev` and `build` generate `public/data/world.json` (about 4 MB) when it is missing or the generator changed. Run `bun run data` to regenerate it anyway.
+
+## Deploy
+
+The public site is a Cloudflare Worker that serves only static files, configured in `wrangler.jsonc`. The **Deploy** workflow (`.github/workflows/deploy.yml`) checks, tests, builds and deploys the app on every push to `main`, every night for new TSM averages, and when you start the workflow by hand. The first deploy of each week downloads the game data again. When a step fails, the last good version stays online.
+
+The workflow needs two repository secrets: `CLOUDFLARE_API_TOKEN` (from the "Edit Cloudflare Workers" template) and `CLOUDFLARE_ACCOUNT_ID`. With the same two names in the environment, `bun run deploy` deploys from your own machine.
+
+GitHub stops the nightly run after 60 days without activity in the repository. Enable the workflow again on the Actions page.
+
+Favorites and preferences belong to the address of the site, so visitors lose them when the address changes.
 
 ## Links
 
@@ -88,7 +100,7 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 | Data | Source | When |
 | --- | --- | --- |
 | Prices, 24h volume, item icons | [auctionhouse.tk.gg](https://auctionhouse.tk.gg/data/) `/api/m/{market}` | Live in the browser, cached for an hour |
-| Average sale price, sale rate and daily sales per region | [TradeSkillMaster](https://tradeskillmaster.com/public-data) `forever/{region}/region/items.csv` | Live, through this app's own server, cached for the 4 hours TSM gives it |
+| Average sale price, sale rate and daily sales per region | [TradeSkillMaster](https://tradeskillmaster.com/public-data) `forever/{region}/region/items.csv` | Daily on the public site; with Docker live, through its own server, cached for the 4 hours TSM gives it |
 | Loot tables, skinning loot, coin, levels, vendor prices, fishing loot and skill per area, container contents, respawn times, how many herbs and veins can be up at once | [cmangos classic-db](https://github.com/cmangos/classic-db) `Full_DB` dump | Build time |
 | Drops and coin counted by WoW Forever players per mob, mobs and items new in Forever, map spots of mobs pfQuest has no spawns for | [forever-db](https://github.com/foreverfraddons/forever-db) `forever.json` from its latest release | Build time |
 | Open-water catches counted in WoW Forever per zone | [AzerothAngler](https://azerothangler.com/catch-rates) `data/forever/manifest.json` and the catch rates it names; the counts are Wowhead's WoW Forever fishing data, used with permission | Build time |
@@ -101,7 +113,7 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 
 Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses are cached for an hour with the Cache API, because tk.gg asks for at most one poll per market per hour. A visible tab asks for its prices again every 15 minutes, which reaches tk.gg only when the cached response has expired. After a failed request, an open tab waits 15 minutes.
 
-TSM's averages cover a whole region, all rulesets together, and are updated daily. An item tooltip says so when its auction price is more than double or less than half that average. They set the value only of listed items without sales in the last 24h (see Scoring). TSM allows no requests from other sites, so nginx (and Vite during development) fetches its files. Its [terms](https://tradeskillmaster.com/public-data) ask for the credit in the footer and for at most one download per update.
+TSM's averages cover a whole region, all rulesets together, and are updated daily. An item tooltip says so when its auction price is more than double or less than half that average. They set the value only of listed items without sales in the last 24h (see Scoring). TSM allows no requests from other sites, so nginx (and Vite during development) fetches its files. The public site has no server: `bun run build:tsm` writes the files into `dist/` with only the columns the app reads. Its [terms](https://tradeskillmaster.com/public-data) ask for the credit in the footer and for at most one download per update.
 
 ## Scoring
 

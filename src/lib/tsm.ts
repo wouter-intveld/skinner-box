@@ -11,10 +11,12 @@ export interface TsmAverage {
 
 export type TsmRegion = ReadonlyMap<number, TsmAverage>;
 
+const COLUMNS = ["itemId", "avgSalePrice", "saleRate", "soldPerDay"] as const;
+
 /** Reads TSM's region file. Items without known sales, which it gives a price of 0, are left out. */
 export function parseTsmRegion(text: string): TsmRegion {
   const averages = new Map<number, TsmAverage>();
-  for (const row of csv(text, ["itemId", "avgSalePrice", "saleRate", "soldPerDay"], "TSM averages")) {
+  for (const row of csv(text, COLUMNS, "TSM averages")) {
     const id = Number(row.itemId);
     const price = Number(row.avgSalePrice);
     const saleRate = Number(row.saleRate);
@@ -25,6 +27,12 @@ export function parseTsmRegion(text: string): TsmRegion {
     if (price > 0) averages.set(id, { price, saleRate, soldPerDay });
   }
   return averages;
+}
+
+/** A region file with only what `parseTsmRegion` reads, for hosting without a proxy. */
+export function formatTsmRegion(averages: TsmRegion): string {
+  const rows = [...averages].map(([id, { price, saleRate, soldPerDay }]) => [id, price, saleRate, soldPerDay].join());
+  return `${[COLUMNS.join(), ...rows].join("\n")}\n`;
 }
 
 const UNUSUAL = 2;

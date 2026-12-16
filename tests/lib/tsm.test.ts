@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseTsmRegion, unusualPrice } from "../../src/lib/tsm";
+import { formatTsmRegion, parseTsmRegion, unusualPrice } from "../../src/lib/tsm";
 
 const HEADER = "itemId,name,marketValue,historical,avgSalePrice,saleRate,soldPerDay,updatedAt";
 const file = (...rows: string[]) => [HEADER, ...rows].join("\n") + "\n";
@@ -16,6 +16,13 @@ test("reads the average sale price, sale rate and daily sales per item, also aft
 
 test("leaves out items without known sales", () => {
   expect(parseTsmRegion(file("3025,Ultra,10000,14950,0,0,0,x")).size).toBe(0);
+});
+
+test("the hosted file keeps every average and drops the columns the app does not read", () => {
+  const averages = parseTsmRegion(file("765,Silverleaf,23,22,22,0.762,8161.782,x", "3025,Ultra,10000,14950,0,0,0,x"));
+  const hosted = formatTsmRegion(averages);
+  expect(hosted).toBe("itemId,avgSalePrice,saleRate,soldPerDay\n765,22,0.762,8161.782\n");
+  expect(parseTsmRegion(hosted)).toEqual(averages);
 });
 
 test("rejects a file in another format", () => {
