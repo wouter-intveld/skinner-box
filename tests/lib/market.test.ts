@@ -286,6 +286,67 @@ test("a failed reload on return keeps the old prices and shows the error", async
   expect(m.pending).toBeUndefined();
 });
 
+test("a tab that stays visible reloads the prices once they are 15 minutes old, a hidden one does not", async () => {
+  const c = clock();
+  const m = await loadedAtStart(c);
+  const tab = new Tab();
+  m.listen(tab);
+  const [tick] = c.ticks;
+
+  c.at = STALE - MINUTE;
+  tick();
+  expect(m.pending).toBeUndefined();
+
+  tab.show("hidden");
+  c.at = STALE;
+  tick();
+  expect(m.now).toBe(STALE);
+  expect(m.pending).toBeUndefined();
+
+  tab.visibilityState = "visible";
+  tick();
+  expect(m.pending).toBe("eu-2-111");
+  const refresh = m.refreshStale();
+  (await net.next("/m/eu-2-111")).answer(overview(222));
+  await refresh;
+  expect(m.loaded).toMatchObject({ key: "eu-2-111", loadedAt: STALE });
+  expect(m.loaded?.book.snapshot).toBe(222);
+  expect(net.requests("/m/eu-2-111")).toBe(2);
+});
+
+test("a failed timed reload waits 15 minutes for the next one, unless the tab is returned to", async () => {
+  const c = clock();
+  const m = await loadedAtStart(c);
+  const tab = new Tab();
+  m.listen(tab);
+  const [tick] = c.ticks;
+  const fail = async () => {
+    expect(m.pending).toBe("eu-2-111");
+    const refresh = m.refreshStale();
+    (await net.next("/m/eu-2-111")).answer("busy", 503);
+    await refresh;
+    expect(m.error?.key).toBe("eu-2-111");
+  };
+
+  c.at = STALE;
+  tick();
+  await fail();
+
+  c.at = 2 * STALE - MINUTE;
+  tick();
+  expect(m.pending).toBeUndefined();
+  expect(m.error?.key).toBe("eu-2-111");
+
+  c.at = 2 * STALE;
+  tick();
+  await fail();
+
+  c.at = 2 * STALE + MINUTE;
+  tab.return();
+  await fail();
+  expect(net.requests("/m/eu-2-111")).toBe(4);
+});
+
 test("a refresh for a market switched away from does not block a refresh of the market selected again", async () => {
   const c = clock();
   const m = new MarketPrices(c);

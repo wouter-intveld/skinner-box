@@ -64,6 +64,8 @@ export class MarketPrices {
   #requested: string | undefined;
   /** The market key of the latest load call, which a refresh asks for again. */
   #key: string | undefined;
+  /** The clock time of the latest price request, successful or not, which spaces out the timed refreshes. */
+  #attemptedAt = 0;
   /** The running refresh and the load request it made, shared only while that request is the active one. */
   #refresh: { request: number; done: Promise<void> } | undefined;
 
@@ -114,6 +116,7 @@ export class MarketPrices {
       return Promise.resolve();
     }
     this.pending = key;
+    this.#attemptedAt = this.#clock.now();
     return fetchPrices(houses).then(
       (book) => {
         if (request !== this.#request) return;
@@ -145,13 +148,21 @@ export class MarketPrices {
     return done;
   }
 
-  /** Ticks the clock once a minute and refreshes stale prices when the page becomes visible. Returns the cleanup. */
+  /**
+   * Ticks the clock once a minute. Refreshes stale prices when the page becomes visible, and on a tick
+   * while it stays visible. Ticks wait 15 minutes after the latest request, so a failure is not retried
+   * every minute. Returns the cleanup.
+   */
   listen(doc: EventTarget & { readonly visibilityState: DocumentVisibilityState } = document): () => void {
     const onVisibility = () => {
       if (doc.visibilityState === "visible") void this.refreshStale();
     };
     doc.addEventListener("visibilitychange", onVisibility);
-    const stop = this.#clock.every(() => (this.now = this.#clock.now()), MINUTE);
+    const onTick = () => {
+      this.now = this.#clock.now();
+      if (doc.visibilityState === "visible" && this.now - this.#attemptedAt >= CACHE_MS) void this.refreshStale();
+    };
+    const stop = this.#clock.every(onTick, MINUTE);
     return () => {
       doc.removeEventListener("visibilitychange", onVisibility);
       stop();
