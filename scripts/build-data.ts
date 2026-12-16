@@ -15,7 +15,7 @@ const OUT = "public/data/world.json";
 const SPAWNS_DIR = "public/data/spawns";
 const FINGERPRINT = ".cache/world-inputs.sha256";
 /** Everything the build reads from the repository. The Dockerfile's data layer copies the same files. */
-const INPUTS = ["scripts/build-data.ts", "scripts/sources/*.ts", "scripts/world/*.ts", "src/lib/shape.ts", "src/lib/world.ts", "data/sources/*.csv"];
+const INPUTS = ["scripts/build-data.ts", "scripts/sources/*.ts", "scripts/world/*.ts", "src/lib/csv.ts", "src/lib/shape.ts", "src/lib/world.ts", "data/sources/*.csv"];
 
 /** Hash of the build's code and committed sources. Downloads are left out: they are cached by name. */
 async function inputsHash(): Promise<string> {

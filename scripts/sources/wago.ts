@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import type { Point } from "../../src/lib/world";
 import { cached } from "./cache";
-import { csv } from "./sql";
+import { csv } from "../../src/lib/csv";
 
 export const WAGO_BUILD = "1.60.1.71427";
 /** A Classic client, whose zone maps have the frames pfQuest's positions are in. */

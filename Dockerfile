@@ -8,7 +8,7 @@ RUN bun install --frozen-lockfile
 COPY scripts/build-data.ts ./scripts/
 COPY scripts/sources ./scripts/sources
 COPY scripts/world ./scripts/world
-COPY src/lib/world.ts src/lib/shape.ts ./src/lib/
+COPY src/lib/world.ts src/lib/shape.ts src/lib/csv.ts ./src/lib/
 COPY data ./data
 RUN bun run data
 COPY . .
