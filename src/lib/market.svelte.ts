@@ -1,5 +1,5 @@
 import { errorText } from "./errors";
-import { CACHE_MS, fetchMarkets, fetchPrices, freshFor, marketGroups, resolveHouses, type Market, type PriceBook } from "./prices";
+import { fetchMarkets, fetchPrices, marketGroups, resolveHouses, type Market, type PriceBook } from "./prices";
 
 /** A price book together with the market it was loaded for and the clock time it arrived. */
 export interface LoadedPrices {
@@ -24,6 +24,11 @@ const systemClock: Clock = {
 };
 
 const MINUTE = 60_000;
+/**
+ * How long prices stay on screen before they are asked for again. Shorter than the hour `fetchJson` caches them,
+ * because they may come from the cache: an open tab then sees new prices soon after the cached ones expire.
+ */
+const REFRESH_MS = 15 * MINUTE;
 
 /** The latest settled outcome of the market list. */
 export type MarketList = { status: "loading" } | { status: "failed"; message: string } | { status: "ready"; markets: Market[] };
@@ -133,14 +138,14 @@ export class MarketPrices {
   }
 
   /**
-   * Loads the latest market again when the prices on screen are no longer fresh (`freshFor`). They stay
+   * Loads the latest market again when the prices on screen are 15 minutes old. They stay
    * on screen while it runs and when it fails. A call while a refresh of the active request runs
    * shares it; a refresh that a newer load superseded is not shared.
    */
   refreshStale(): Promise<void> {
     this.now = this.#clock.now();
     if (this.#refresh?.request === this.#request) return this.#refresh.done;
-    if (!this.loaded || this.#key === undefined || this.now - this.loaded.loadedAt < freshFor(this.loaded.book.snapshot, this.now)) return Promise.resolve();
+    if (!this.loaded || this.#key === undefined || this.now - this.loaded.loadedAt < REFRESH_MS) return Promise.resolve();
     const done: Promise<void> = this.load(this.#key, { retry: true }).finally(() => {
       if (this.#refresh?.done === done) this.#refresh = undefined;
     });
@@ -160,7 +165,7 @@ export class MarketPrices {
     doc.addEventListener("visibilitychange", onVisibility);
     const onTick = () => {
       this.now = this.#clock.now();
-      const waiting = this.error && this.now - this.#attemptedAt < CACHE_MS;
+      const waiting = this.error && this.now - this.#attemptedAt < REFRESH_MS;
       if (doc.visibilityState === "visible" && !waiting) void this.refreshStale();
     };
     const stop = this.#clock.every(onTick, MINUTE);

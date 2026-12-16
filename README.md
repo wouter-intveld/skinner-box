@@ -30,7 +30,7 @@ Stop the app with `docker compose down`.
 
 The image build downloads the game data and generates `world.json`, so it needs network access. Prices load live from tk.gg in the browser.
 
-Over plain HTTP on another address than `localhost`, browsers do not offer the Cache API, so prices are fetched again on every load. Serve the app over HTTPS (for example behind a reverse proxy) to keep the 15-minute price cache.
+Over plain HTTP on another address than `localhost`, browsers do not offer the Cache API, so prices are fetched again on every load. Serve the app over HTTPS (for example behind a reverse proxy) to keep the one-hour price cache.
 
 ## Develop
 
@@ -87,7 +87,7 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 
 | Data | Source | When |
 | --- | --- | --- |
-| Prices, 24h volume, item icons | [auctionhouse.tk.gg](https://auctionhouse.tk.gg/data/) `/api/m/{market}` | Live in the browser, cached 15 minutes, or 2 minutes once a new snapshot is due |
+| Prices, 24h volume, item icons | [auctionhouse.tk.gg](https://auctionhouse.tk.gg/data/) `/api/m/{market}` | Live in the browser, cached for an hour |
 | Average sale price, sale rate and daily sales per region | [TradeSkillMaster](https://tradeskillmaster.com/public-data) `forever/{region}/region/items.csv` | Live, through this app's own server, cached for the 4 hours TSM gives it |
 | Loot tables, skinning loot, coin, levels, vendor prices, fishing loot and skill per area, container contents, respawn times, how many herbs and veins can be up at once | [cmangos classic-db](https://github.com/cmangos/classic-db) `Full_DB` dump | Build time |
 | Drops and coin counted by WoW Forever players per mob, mobs and items new in Forever, map spots of mobs pfQuest has no spawns for | [forever-db](https://github.com/foreverfraddons/forever-db) `forever.json` from its latest release | Build time |
@@ -99,7 +99,7 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 | Zone maps | Wowhead's WoW Forever map images | Live in the browser |
 | Bounds of the zone maps, to place pfQuest's Classic positions on Forever's maps | wago.tools `UiMapAssignment` of a Classic and the Forever client | Build time |
 
-Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses are cached for 15 minutes with the Cache API. tk.gg takes a snapshot every hour, so prices from a snapshot more than 60 minutes old are checked every 2 minutes instead, also in a tab that stays visible. Past 90 minutes tk.gg has skipped that hour and the 15 minutes apply again. After a failed request, an open tab waits 15 minutes.
+Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses are cached for an hour with the Cache API, because tk.gg asks for at most one poll per market per hour. A visible tab asks for its prices again every 15 minutes, which reaches tk.gg only when the cached response has expired. After a failed request, an open tab waits 15 minutes.
 
 TSM's averages cover a whole region, all rulesets together, and are updated daily. An item tooltip says so when its auction price is more than double or less than half that average. They set the value only of listed items without sales in the last 24h (see Scoring). TSM allows no requests from other sites, so nginx (and Vite during development) fetches its files. Its [terms](https://tradeskillmaster.com/public-data) ask for the credit in the footer and for at most one download per update.
 

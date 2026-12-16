@@ -347,41 +347,6 @@ test("a failed timed reload waits 15 minutes for the next one, unless the tab is
   expect(net.requests("/m/eu-2-111")).toBe(4);
 });
 
-test("a visible tab checks every 2 minutes once a new snapshot is due, and every 15 after a failure", async () => {
-  const c = clock(58 * MINUTE);
-  const m = new MarketPrices(c);
-  await withMarkets(m);
-  const load = m.load("eu-2-111");
-  (await net.next("/m/eu-2-111")).answer(overview(0));
-  await load;
-  m.listen(new Tab());
-  const tickAt = (minute: number) => {
-    c.at = minute * MINUTE;
-    c.ticks[0]();
-    return m.pending !== undefined;
-  };
-  const answer = async (body: unknown, status?: number) => {
-    const refresh = m.refreshStale();
-    (await net.next("/m/eu-2-111")).answer(body, status);
-    await refresh;
-  };
-
-  expect(tickAt(60)).toBe(false);
-  expect(tickAt(61)).toBe(true);
-  await answer(overview(0));
-  expect(tickAt(62)).toBe(false);
-  expect(tickAt(63)).toBe(true);
-  await answer("busy", 503);
-  expect(tickAt(77)).toBe(false);
-  expect(tickAt(78)).toBe(true);
-  await answer(overview(62 * MINUTE));
-  expect(m.loaded?.book.snapshot).toBe(62 * MINUTE);
-  expect(tickAt(92)).toBe(false);
-  expect(tickAt(93)).toBe(true);
-  await answer(overview(62 * MINUTE));
-  expect(net.requests("/m/eu-2-111")).toBe(5);
-});
-
 test("a refresh for a market switched away from does not block a refresh of the market selected again", async () => {
   const c = clock();
   const m = new MarketPrices(c);

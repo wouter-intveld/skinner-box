@@ -4,7 +4,6 @@ import {
   fetchJson,
   fetchMarkets,
   fetchPrices,
-  freshFor,
   marketGroups,
   toPriceBook,
   type Market,
@@ -23,11 +22,6 @@ const overview: Overview = {
     { id: 3, icon: "c.jpg", o: [null, 0, 2, 100] },
   ],
 };
-
-test("prices count as fresh for 2 minutes while a new snapshot is due, else for 15", () => {
-  const minutes = (age: number) => freshFor(0, age * 60_000) / 60_000;
-  expect([0, 60, 61, 90, 91, 700].map(minutes)).toEqual([15, 15, 2, 2, 15, 15]);
-});
 
 test("reads prices by field name and derives the average sale price", () => {
   const book = toPriceBook(overview);
@@ -217,15 +211,15 @@ describe("fetchJson", () => {
       return value.n === "cached";
     };
 
-    test("uses an entry fetched less than 15 minutes ago without downloading", async () => {
+    test("uses an entry fetched less than an hour ago without downloading", async () => {
       expect(await fromCache(String(NOW))).toBe(true);
-      expect(await fromCache(String(NOW - 15 * MINUTE + 1))).toBe(true);
+      expect(await fromCache(String(NOW - 60 * MINUTE + 1))).toBe(true);
       expect(calls).toBe(0);
     });
 
-    test("downloads again once an entry is exactly 15 minutes old or older", async () => {
-      expect(await fromCache(String(NOW - 15 * MINUTE))).toBe(false);
+    test("downloads again once an entry is exactly an hour old or older", async () => {
       expect(await fromCache(String(NOW - 60 * MINUTE))).toBe(false);
+      expect(await fromCache(String(NOW - 120 * MINUTE))).toBe(false);
     });
 
     test("treats missing, empty, malformed and non-finite timestamps as misses", async () => {
@@ -234,11 +228,11 @@ describe("fetchJson", () => {
       }
     });
 
-    test("treats a timestamp in the future as a miss, but keeps an entry up to 15 minutes ahead", async () => {
+    test("treats a timestamp in the future as a miss, but keeps an entry up to an hour ahead", async () => {
       expect(await fromCache(String(NOW + 1), { replaces: false })).toBe(false);
-      expect(await fromCache(String(NOW + 15 * MINUTE), { replaces: false })).toBe(false);
-      expect(await fromCache(String(NOW + 15 * MINUTE + 1))).toBe(false);
-      expect(await fromCache(String(NOW + 60 * MINUTE))).toBe(false);
+      expect(await fromCache(String(NOW + 60 * MINUTE), { replaces: false })).toBe(false);
+      expect(await fromCache(String(NOW + 60 * MINUTE + 1))).toBe(false);
+      expect(await fromCache(String(NOW + 120 * MINUTE))).toBe(false);
     });
   });
 
@@ -248,15 +242,15 @@ describe("fetchJson", () => {
   });
 
   test("serves a fresh cached response without downloading", async () => {
-    store(fakeCaches(), '{"n":"cached"}', 14 * MINUTE);
+    store(fakeCaches(), '{"n":"cached"}', 59 * MINUTE);
     network('{"n":"live"}');
     expect(await fetchJson(URL, "prices", named)).toEqual({ n: "cached" });
     expect(calls).toBe(0);
   });
 
-  test("downloads again after 15 minutes and caches the new response", async () => {
+  test("downloads again after an hour and caches the new response", async () => {
     const entries = fakeCaches();
-    store(entries, '{"n":"old"}', 15 * MINUTE);
+    store(entries, '{"n":"old"}', 60 * MINUTE);
     network('{"n":"live"}');
     expect(await fetchJson(URL, "prices", named)).toEqual({ n: "live" });
     expect(await entries.get(URL)!.json()).toEqual({ n: "live" });
@@ -367,7 +361,7 @@ describe("fetchJson", () => {
     test("keep a newer entry that has gone stale by the time an older download settles", async () => {
       const { entries, pending, release } = await slowDownload();
       entries.set(URL, new Response('{"n":"newer"}', { headers: { "x-fetched-at": String(START + 1000) } }));
-      setSystemTime(START + 15 * MINUTE + 1000);
+      setSystemTime(START + 60 * MINUTE + 1000);
       release('{"n":"older"}');
       expect(await pending).toEqual({ n: "older" });
       expect(entries.get(URL)!.headers.get("x-fetched-at")).toBe(String(START + 1000));
@@ -384,9 +378,9 @@ describe("fetchJson", () => {
       expect(await entries.get(URL)!.json()).toEqual({ n: "newer" });
     });
 
-    test("replace an entry stamped more than 15 minutes in the future", async () => {
+    test("replace an entry stamped more than an hour in the future", async () => {
       const { entries, pending, release } = await slowDownload();
-      const farFuture = String(START + 5000 + 15 * MINUTE + 1);
+      const farFuture = String(START + 5000 + 60 * MINUTE + 1);
       entries.set(URL, new Response('{"n":"garbage"}', { headers: { "x-fetched-at": farFuture } }));
       release('{"n":"live"}');
       expect(await pending).toEqual({ n: "live" });
@@ -396,7 +390,7 @@ describe("fetchJson", () => {
 
     test("do not cache a response that expired before its download settled", async () => {
       const { entries, pending, release } = await slowDownload();
-      setSystemTime(START + 15 * MINUTE);
+      setSystemTime(START + 60 * MINUTE);
       release('{"n":"late"}');
       expect(await pending).toEqual({ n: "late" });
       expect(entries.has(URL)).toBe(false);
@@ -448,22 +442,6 @@ describe("fetchJson", () => {
       expect((await prices()).prices.get(1)).toEqual({ ask: 500, vol24: 4, sold24: 450 });
       expect(calls).toBe(1);
       expect(await entries.get(PRICES)!.json()).toEqual(valid);
-    });
-
-    test("cached prices are checked after 2 minutes once a new snapshot is due", async () => {
-      const entries = fakeCaches();
-      const cached = async (snapshotAge: number, fetchedAgo: number) => {
-        const now = Date.now();
-        const body = JSON.stringify({ ...valid, t: now - snapshotAge * MINUTE });
-        entries.set(PRICES, new Response(body, { headers: { "x-fetched-at": String(now - fetchedAgo * MINUTE) } }));
-        network(JSON.stringify(valid));
-        await prices();
-        return calls === 0;
-      };
-      expect(await cached(59, 14)).toBe(true);
-      expect(await cached(70, 1)).toBe(true);
-      expect(await cached(70, 3)).toBe(false);
-      expect(await cached(100, 14)).toBe(true);
     });
 
     describe("all houses", () => {
