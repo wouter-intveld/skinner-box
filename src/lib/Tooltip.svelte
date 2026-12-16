@@ -5,11 +5,12 @@
   import { formatCount } from "./session";
   import { TIP_MARGIN, tipLeft } from "./tipPosition";
   import { tooltip } from "./tooltip.svelte";
+  import { unusualPrice, type TsmRegion } from "./tsm";
   import { KIND_TEXT, formatExpected, formatPercent } from "./format";
   import { UNKNOWN_ICON } from "./urls";
   import { QUALITY_COLORS, type Item, type World } from "./world";
 
-  let { world, book }: { world: World; book: PriceBook } = $props();
+  let { world, book, averages }: { world: World; book: PriceBook; averages: TsmRegion | undefined } = $props();
 
   const BONDING = ["", "Binds when picked up", "Binds when equipped", "Binds when used", "Quest Item"];
   const SLOT: Record<number, string> = {
@@ -59,6 +60,7 @@
       {@const id = tooltip.tip.id}
       {@const item = world.items[id]}
       {@const price = book.prices.get(id)}
+      {@const average = averages?.get(id)}
       <div class="title-row">
         {#if book.icons.get(id)}<img src={book.icons.get(id)} alt="" />{/if}
         <p class="name" style:color={QUALITY_COLORS[item.quality]}>{item.name}</p>
@@ -97,6 +99,12 @@
             <p class="money-line dim">Lowest listing now: <Money copper={price.ask} /></p>
           {/if}
           <p>Sold last 24h: {price.vol24.toLocaleString()}</p>
+          {#if average}
+            {@const unusual = unusualPrice(fairPrice(price), average)}
+            <p class="money-line">TSM region average: <Money copper={average.price} /></p>
+            <p>TSM sale rate: {formatPercent(average.saleRate)}</p>
+            {#if unusual}<p class="unusual">Well {unusual} the usual price</p>{/if}
+          {/if}
         </div>
       {/if}
     {:else}
@@ -260,6 +268,9 @@
   }
   .val {
     text-align: right;
+  }
+  .unusual {
+    color: #ffb347;
   }
   .market {
     margin-top: 5px;

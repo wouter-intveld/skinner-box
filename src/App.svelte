@@ -39,6 +39,7 @@
   import { SESSION_PRESETS, forSession, formatCount } from "./lib/session";
   import { createSettings } from "./lib/settings.svelte";
   import { itemFarm, itemSources, type Target } from "./lib/target";
+  import { TsmAverages } from "./lib/tsm.svelte";
   import { viewActions } from "./lib/viewActions";
   import { sourceKey, type FarmKind, type World } from "./lib/world";
 
@@ -102,6 +103,14 @@
   const loaded = $derived(market.loaded);
   // Loaded prices stay hidden while tk.gg lists no houses, so nothing may claim they are shown then.
   const book = $derived(noHouses ? undefined : loaded?.book);
+
+  const tsm = new TsmAverages();
+  const regionOf = (house: string) => house.split("-")[0];
+  // Every price load, also a refresh, looks for new averages, so a tab that stays open keeps up with them.
+  $effect(() => {
+    if (loaded) tsm.load(regionOf(loaded.houses[0]));
+  });
+  const averages = $derived(loaded && tsm.of(regionOf(loaded.houses[0])));
 
   const value = $derived(world && book ? sourceValuer(world, book.prices) : undefined);
   const yields = $derived(world && filter ? zoneYields(world, filter) : []);
@@ -359,7 +368,7 @@
       onzones={(zones) => nav.checkZones(zones)}
     />
   </main>
-  <Tooltip {world} {book} />
+  <Tooltip {world} {book} {averages} />
 {:else if ranked.length === 0}
   <p class="empty" id="view-message" tabindex="-1">Nothing to farm with these filters.</p>
 {:else}
@@ -425,11 +434,11 @@
       </article>
     {/if}
   </main>
-  <Tooltip {world} {book} />
+  <Tooltip {world} {book} {averages} />
 {/if}
 
 <footer>
-  Prices: <a href="https://auctionhouse.tk.gg/data/" target="_blank" rel="noreferrer">auctionhouse.tk.gg</a> · Loot: cmangos classic-db blended with <a href="https://github.com/foreverfraddons/forever-db" target="_blank" rel="noreferrer">forever-db</a> kill counts · Catches: <a href="https://azerothangler.com/catch-rates" target="_blank" rel="noreferrer">AzerothAngler</a> (Wowhead) · Spawns: pfQuest, forever-db · AH cut 5% applied, sales capped at 24h volume
+  Prices: <a href="https://auctionhouse.tk.gg/data/" target="_blank" rel="noreferrer">auctionhouse.tk.gg</a> · Averages: Pricing data from <a href="https://tradeskillmaster.com" target="_blank" rel="noreferrer">TradeSkillMaster</a> · Loot: cmangos classic-db blended with <a href="https://github.com/foreverfraddons/forever-db" target="_blank" rel="noreferrer">forever-db</a> kill counts · Catches: <a href="https://azerothangler.com/catch-rates" target="_blank" rel="noreferrer">AzerothAngler</a> (Wowhead) · Spawns: pfQuest, forever-db · AH cut 5% applied, sales capped at 24h volume
 </footer>
 
 <style>

@@ -88,6 +88,7 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 | Data | Source | When |
 | --- | --- | --- |
 | Prices, 24h volume, item icons | [auctionhouse.tk.gg](https://auctionhouse.tk.gg/data/) `/api/m/{market}` | Live in the browser, cached 15 minutes |
+| Average sale price and sale rate per region, shown in item tooltips only | [TradeSkillMaster](https://tradeskillmaster.com/public-data) `forever/{region}/region/items.csv` | Live, through this app's own server, cached for the 4 hours TSM gives it |
 | Loot tables, skinning loot, coin, levels, vendor prices, fishing loot and skill per area, container contents, respawn times, how many herbs and veins can be up at once | [cmangos classic-db](https://github.com/cmangos/classic-db) `Full_DB` dump | Build time |
 | Drops and coin counted by WoW Forever players per mob, mobs and items new in Forever, map spots of mobs pfQuest has no spawns for | [forever-db](https://github.com/foreverfraddons/forever-db) `forever.json` from its latest release | Build time |
 | Open-water catches counted in WoW Forever per zone | [AzerothAngler](https://azerothangler.com/catch-rates) `data/forever/manifest.json` and the catch rates it names; the counts are Wowhead's WoW Forever fishing data, used with permission | Build time |
@@ -99,6 +100,8 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 | Bounds of the zone maps, to place pfQuest's Classic positions on Forever's maps | wago.tools `UiMapAssignment` of a Classic and the Forever client | Build time |
 
 Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses are cached for 15 minutes with the Cache API.
+
+TSM's averages cover a whole region, all rulesets together, and are updated daily. An item tooltip says so when its auction price is more than double or less than half that average. They change no ranking and no amount. TSM allows no requests from other sites, so nginx (and Vite during development) fetches its files. Its [terms](https://tradeskillmaster.com/public-data) ask for the credit in the footer and for at most one download per update.
 
 ## Scoring
 
