@@ -1,7 +1,7 @@
 import { SvelteMap } from "svelte/reactivity";
 import { parseTsmRegion, type TsmRegion } from "./tsm";
 
-/** TSM's averages per region. They only add to the tooltips, so a failed load leaves them out or keeps the earlier ones. */
+/** TSM's averages per region. The app works without them, so a failed load leaves them out or keeps the earlier ones. */
 export class TsmAverages {
   readonly #regions = new SvelteMap<string, TsmRegion>();
 

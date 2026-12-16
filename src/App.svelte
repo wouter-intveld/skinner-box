@@ -23,7 +23,7 @@
   import { Navigation, browserHistory, targetView } from "./lib/navigation.svelte";
   import { KIND_TEXT, formatPercent } from "./lib/format";
   import { DEFAULT_MARKET, KINDS, LIMITS, skillLimit, usesLevels, usesSkill } from "./lib/prefs";
-  import { validMarketKey } from "./lib/prices";
+  import { validMarketKey, withAverages } from "./lib/prices";
   import {
     farmable,
     itemYields,
@@ -101,8 +101,6 @@
   const listError = $derived(market.list.status === "failed" ? market.list.message : undefined);
   const noHouses = $derived(market.noMarkets);
   const loaded = $derived(market.loaded);
-  // Loaded prices stay hidden while tk.gg lists no houses, so nothing may claim they are shown then.
-  const book = $derived(noHouses ? undefined : loaded?.book);
 
   const tsm = new TsmAverages();
   const regionOf = (house: string) => house.split("-")[0];
@@ -110,7 +108,8 @@
   $effect(() => {
     if (loaded) tsm.load(regionOf(loaded.houses[0]));
   });
-  const averages = $derived(loaded && tsm.of(regionOf(loaded.houses[0])));
+  // Loaded prices stay hidden while tk.gg lists no houses, so nothing may claim they are shown then.
+  const book = $derived(noHouses || !loaded ? undefined : withAverages(loaded.book, tsm.of(regionOf(loaded.houses[0]))));
 
   const value = $derived(world && book ? sourceValuer(world, book.prices) : undefined);
   const yields = $derived(world && filter ? zoneYields(world, filter) : []);
@@ -368,7 +367,7 @@
       onzones={(zones) => nav.checkZones(zones)}
     />
   </main>
-  <Tooltip {world} {book} {averages} />
+  <Tooltip {world} {book} />
 {:else if ranked.length === 0}
   <p class="empty" id="view-message" tabindex="-1">Nothing to farm with these filters.</p>
 {:else}
@@ -434,7 +433,7 @@
       </article>
     {/if}
   </main>
-  <Tooltip {world} {book} {averages} />
+  <Tooltip {world} {book} />
 {/if}
 
 <footer>

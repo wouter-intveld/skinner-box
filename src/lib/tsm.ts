@@ -6,6 +6,7 @@ export interface TsmAverage {
   price: number;
   /** Share of the listings that sell, from 0 to 1. */
   saleRate: number;
+  soldPerDay: number;
 }
 
 export type TsmRegion = ReadonlyMap<number, TsmAverage>;
@@ -13,14 +14,15 @@ export type TsmRegion = ReadonlyMap<number, TsmAverage>;
 /** Reads TSM's region file. Items without known sales, which it gives a price of 0, are left out. */
 export function parseTsmRegion(text: string): TsmRegion {
   const averages = new Map<number, TsmAverage>();
-  for (const row of csv(text, ["itemId", "avgSalePrice", "saleRate"], "TSM averages")) {
+  for (const row of csv(text, ["itemId", "avgSalePrice", "saleRate", "soldPerDay"], "TSM averages")) {
     const id = Number(row.itemId);
     const price = Number(row.avgSalePrice);
     const saleRate = Number(row.saleRate);
-    if (!Number.isInteger(id) || !(price >= 0) || !(saleRate >= 0 && saleRate <= 1)) {
+    const soldPerDay = Number(row.soldPerDay);
+    if (!Number.isInteger(id) || !(price >= 0) || !(saleRate >= 0 && saleRate <= 1) || !(soldPerDay >= 0)) {
       throw new TypeError(`TSM averages: unexpected row ${JSON.stringify(row)}`);
     }
-    if (price > 0) averages.set(id, { price, saleRate });
+    if (price > 0) averages.set(id, { price, saleRate, soldPerDay });
   }
   return averages;
 }

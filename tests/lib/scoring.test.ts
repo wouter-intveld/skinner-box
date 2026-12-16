@@ -30,7 +30,43 @@ test("sells on the AH up to what the market absorbs, vendors the rest", () => {
 
 test("soulbound items and items cheaper on the AH than at a vendor are vendored", () => {
   expect(itemGoldPerHour(item(10, true), 1, { ask: 1000, sold24: 1000, vol24: 999 }).goldPerHour).toBe(10);
-  expect(itemGoldPerHour(item(100), 1, { ask: 50, sold24: 50, vol24: 999 })).toEqual({ sold: 0, each: 100, goldPerHour: 100 });
+  expect(itemGoldPerHour(item(100), 1, { ask: 50, sold24: 50, vol24: 999 })).toEqual({ sold: 0, each: 100, estimated: false, goldPerHour: 100 });
+});
+
+describe("a listed item without sales in the last 24h", () => {
+  const tsm = { price: 1000, saleRate: 0.25, soldPerDay: 48 };
+  const unsold = { ask: 5000, sold24: 0, vol24: 0, tsm };
+  const net = 1000 * (1 - AH_CUT);
+
+  test("counts at TSM's average for the share that sells and at the vendor price for the rest", () => {
+    const each = 0.25 * net + 0.75 * 100;
+    expect(unitValue(item(100), unsold)).toBeCloseTo(each);
+    const r = itemGoldPerHour(item(100), 5, unsold);
+    expect(r).toMatchObject({ sold: 2, estimated: true });
+    expect(r.goldPerHour).toBeCloseTo(2 * each + 3 * 100);
+  });
+
+  test("counts at its cheapest listing when that is below the average", () => {
+    expect(unitValue(item(0), { ...unsold, ask: 400 })).toBeCloseTo(0.25 * 400 * (1 - AH_CUT));
+  });
+
+  test("is vendored without an average, without regional sales, when soulbound, or when the vendor pays more", () => {
+    for (const [it, price] of [
+      [item(10), { ...unsold, tsm: undefined }],
+      [item(10), { ...unsold, tsm: { ...tsm, soldPerDay: 0 } }],
+      [item(10), { ...unsold, tsm: { ...tsm, saleRate: 0 } }],
+      [item(10, true), unsold],
+      [item(2000), unsold],
+    ] as const) {
+      expect(itemGoldPerHour(it, 1, price)).toEqual({ sold: 0, each: it.vendor, estimated: false, goldPerHour: it.vendor });
+      expect(unitValue(it, price)).toBe(it.vendor);
+    }
+  });
+
+  test("stops using the average once it sells here", () => {
+    const sold = { ask: 5000, sold24: 4000, vol24: 24 };
+    expect(itemGoldPerHour(item(0), 1, { ...sold, tsm })).toEqual(itemGoldPerHour(item(0), 1, sold));
+  });
 });
 
 test("a sold-out market is valued at what buyers paid, not the overpriced listings left", () => {

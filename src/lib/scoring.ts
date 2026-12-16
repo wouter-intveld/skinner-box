@@ -1,3 +1,4 @@
+import type { TsmAverage } from "./tsm";
 import { skinsOf, type FarmKind, type Item, type Loot, type LootYield, type Mob, type Source, type World, type Zone } from "./world";
 
 export interface MarketPrice {
@@ -5,6 +6,8 @@ export interface MarketPrice {
   /** Average price paid per unit over the last 24h (value24 / vol24); 0 without sales. */
   sold24: number;
   vol24: number;
+  /** The regional average, where TradeSkillMaster knows one. */
+  tsm?: TsmAverage;
 }
 
 export interface Filter {
@@ -29,6 +32,8 @@ export interface ItemYield {
   sold: number;
   /** Price per unit sold on the AH after the cut, or the vendor price when it is vendored. */
   each: number;
+  /** Whether `each` comes from TSM's average because the item had no sales here. */
+  estimated: boolean;
   goldPerHour: number;
 }
 
@@ -145,13 +150,14 @@ function eligible(source: Source, f: Filter): boolean {
   return !source.unranked && source.level[1] >= f.minLevel && source.level[0] <= f.maxLevel && (f.elites || !source.elite);
 }
 
-// Units beyond what the market absorbs (vol24 / 24 per hour) are valued at the
+// Units beyond what the market absorbs (a day's sales / 24 per hour) are valued at the
 // vendor price: flooding the AH does not turn into gold.
 export function itemGoldPerHour(item: Item, perHour: number, price: MarketPrice | undefined) {
-  const net = auctionNet(item, price);
-  if (!price || net <= item.vendor) return { sold: 0, each: item.vendor, goldPerHour: perHour * item.vendor };
-  const sold = Math.min(perHour, price.vol24 / 24);
-  return { sold, each: net, goldPerHour: sold * net + (perHour - sold) * item.vendor };
+  const sale = auctionSale(item, price);
+  if (!sale) return { sold: 0, each: item.vendor, estimated: false, goldPerHour: perHour * item.vendor };
+  const { each, estimated } = sale;
+  const sold = Math.min(perHour, sale.perDay / 24);
+  return { sold, each, estimated, goldPerHour: sold * each + (perHour - sold) * item.vendor };
 }
 
 // The cheapest listing overstates value when cheap units just sold out and only
@@ -160,8 +166,19 @@ export function fairPrice(price: MarketPrice): number {
   return price.sold24 > 0 ? Math.min(price.ask, price.sold24) : price.ask;
 }
 
-function auctionNet(item: Item, price: MarketPrice | undefined): number {
-  return price && !item.soulbound && price.vol24 > 0 ? fairPrice(price) * (1 - AH_CUT) : 0;
+/**
+ * What a unit brings in on the AH after the cut and how many sell per day, or undefined when it is better vendored.
+ * A listed item without sales in the last 24h counts at TSM's average, or at its cheapest listing when that is lower,
+ * for the share of listings that sell. The other units go to the vendor.
+ */
+export function auctionSale(item: Item, price: MarketPrice | undefined): { each: number; perDay: number; estimated: boolean } | undefined {
+  if (!price || item.soulbound) return undefined;
+  const { ask, vol24, tsm } = price;
+  const estimated = vol24 === 0 && tsm !== undefined;
+  const net = (estimated ? Math.min(ask, tsm.price) : fairPrice(price)) * (1 - AH_CUT);
+  const perDay = estimated ? tsm.soldPerDay : vol24;
+  const each = estimated ? tsm.saleRate * net + (1 - tsm.saleRate) * item.vendor : net;
+  return perDay > 0 && each > item.vendor ? { each, perDay, estimated } : undefined;
 }
 
 export function coinOf(source: Source, world: World): number {
@@ -169,7 +186,7 @@ export function coinOf(source: Source, world: World): number {
 }
 
 export function unitValue(item: Item, price: MarketPrice | undefined): number {
-  return Math.max(item.vendor, auctionNet(item, price));
+  return auctionSale(item, price)?.each ?? item.vendor;
 }
 
 export function sourceLoot(source: Source, world: World): Loot {

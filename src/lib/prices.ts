@@ -1,5 +1,6 @@
 import type { MarketPrice } from "./scoring";
 import { cell, fieldNames, finite, list, record, row, shapeError, text } from "./shape";
+import type { TsmRegion } from "./tsm";
 
 export const API = "https://auctionhouse.tk.gg/api";
 const CACHE_NAME = "tk-prices";
@@ -278,4 +279,10 @@ export function toPriceBook(...overviews: Overview[]): PriceBook {
     if (ask !== null) prices.set(id, { ask, vol24, sold24: vol24 > 0 ? Math.round(value24 / vol24) : 0 });
   }
   return { snapshot: Math.min(...overviews.map((o) => o.t ?? 0)), prices, icons };
+}
+
+/** The same book with TSM's average on every price it knows. */
+export function withAverages(book: PriceBook, averages: TsmRegion | undefined): PriceBook {
+  if (!averages) return book;
+  return { ...book, prices: new Map([...book.prices].map(([id, price]) => [id, { ...price, tsm: averages.get(id) }])) };
 }

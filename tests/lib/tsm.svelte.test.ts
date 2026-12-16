@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { TsmAverages } from "../../src/lib/tsm.svelte";
 
-const file = (price: number) => `itemId,avgSalePrice,saleRate\n1,${price},0.5\n`;
+const file = (price: number) => `itemId,avgSalePrice,saleRate,soldPerDay\n1,${price},0.5,1\n`;
 let answers: Record<string, () => Response>;
 let warn: ReturnType<typeof spyOn>;
 const realFetch = globalThis.fetch;

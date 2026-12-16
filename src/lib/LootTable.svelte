@@ -37,7 +37,7 @@
   <tr>
     <th>Item</th>
     <th>Per h</th>
-    <th title="AH price after the 5% cut; dimmed prices are vendor prices">Each</th>
+    <th title="AH price after the 5% cut; dimmed prices are vendor prices, ~ marks an estimate from TSM's average">Each</th>
     <th>Value/h</th>
   </tr>
 </thead>
@@ -70,9 +70,9 @@
           class:muted={it.sold === 0}
           title={it.sold === 0
             ? "Vendor price"
-            : `AH price after cut; ${rate(it.sold)} of ${rate(it.perHour)} per hour sell on the AH`}
+            : `${it.estimated ? "No sales here in 24h: TSM average x sale rate" : "AH price"} after cut; ${rate(it.sold)} of ${rate(it.perHour)} per hour sell on the AH`}
         >
-          <Money copper={it.each} />
+          {#if it.estimated}~{/if}<Money copper={it.each} />
         </td>
         <td class="num">
           <Money copper={it.goldPerHour} />

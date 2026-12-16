@@ -10,6 +10,7 @@ import {
   type Overview,
   resolveHouses,
   validMarketKey,
+  withAverages,
 } from "../../src/lib/prices";
 
 const overview: Overview = {
@@ -27,6 +28,17 @@ test("reads prices by field name and derives the average sale price", () => {
   expect(book.snapshot).toBe(1000);
   expect(book.prices.get(1)).toEqual({ ask: 500, vol24: 4, sold24: 450 });
   expect(book.prices.get(2)).toEqual({ ask: 900, vol24: 0, sold24: 0 });
+});
+
+test("TSM's averages join the prices they belong to and leave the book itself unchanged", () => {
+  const book = toPriceBook(overview);
+  const tsm = { price: 600, saleRate: 0.5, soldPerDay: 3 };
+  const joined = withAverages(book, new Map([[1, tsm], [99, tsm]]));
+  expect(joined.prices.get(1)).toEqual({ ask: 500, vol24: 4, sold24: 450, tsm });
+  expect(joined.prices.get(2)?.tsm).toBeUndefined();
+  expect(joined.prices.has(99)).toBe(false);
+  expect(book.prices.get(1)).not.toHaveProperty("tsm");
+  expect(withAverages(book, undefined)).toBe(book);
 });
 
 /** A house overview from rows of [id, ask, average sale price, 24h volume]. */

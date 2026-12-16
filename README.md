@@ -88,7 +88,7 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 | Data | Source | When |
 | --- | --- | --- |
 | Prices, 24h volume, item icons | [auctionhouse.tk.gg](https://auctionhouse.tk.gg/data/) `/api/m/{market}` | Live in the browser, cached 15 minutes |
-| Average sale price and sale rate per region, shown in item tooltips only | [TradeSkillMaster](https://tradeskillmaster.com/public-data) `forever/{region}/region/items.csv` | Live, through this app's own server, cached for the 4 hours TSM gives it |
+| Average sale price, sale rate and daily sales per region | [TradeSkillMaster](https://tradeskillmaster.com/public-data) `forever/{region}/region/items.csv` | Live, through this app's own server, cached for the 4 hours TSM gives it |
 | Loot tables, skinning loot, coin, levels, vendor prices, fishing loot and skill per area, container contents, respawn times, how many herbs and veins can be up at once | [cmangos classic-db](https://github.com/cmangos/classic-db) `Full_DB` dump | Build time |
 | Drops and coin counted by WoW Forever players per mob, mobs and items new in Forever, map spots of mobs pfQuest has no spawns for | [forever-db](https://github.com/foreverfraddons/forever-db) `forever.json` from its latest release | Build time |
 | Open-water catches counted in WoW Forever per zone | [AzerothAngler](https://azerothangler.com/catch-rates) `data/forever/manifest.json` and the catch rates it names; the counts are Wowhead's WoW Forever fishing data, used with permission | Build time |
@@ -101,7 +101,7 @@ The comparison exists only in the open tab. It is not part of a link, a favorite
 
 Downloads are cached in `$TMPDIR/skinner-box`. In the browser, tk.gg responses are cached for 15 minutes with the Cache API.
 
-TSM's averages cover a whole region, all rulesets together, and are updated daily. An item tooltip says so when its auction price is more than double or less than half that average. They change no ranking and no amount. TSM allows no requests from other sites, so nginx (and Vite during development) fetches its files. Its [terms](https://tradeskillmaster.com/public-data) ask for the credit in the footer and for at most one download per update.
+TSM's averages cover a whole region, all rulesets together, and are updated daily. An item tooltip says so when its auction price is more than double or less than half that average. They set the value only of listed items without sales in the last 24h (see Scoring). TSM allows no requests from other sites, so nginx (and Vite during development) fetches its files. Its [terms](https://tradeskillmaster.com/public-data) ask for the credit in the footer and for at most one download per update.
 
 ## Scoring
 
@@ -114,7 +114,8 @@ TSM's averages cover a whole region, all rulesets together, and are updated dail
 - Gold per hour = kills, nodes, casts or pools per hour × (expected item value + expected coin per action). Each kind of farm has its own rate, saved with your preferences: 60 kills, skinned kills or nodes, 240 casts and 20 pools per hour by default.
 - Containers that open without a key (fishing crates and trunks, clams, bloated fish, Message in a Bottle) contribute their expected items and coin, including contents of nested containers. Mob coin also includes kill money. Pool coin covers all catches in the pool. Locked chests and lockboxes count as the item itself, at its auction or vendor price.
 - An item sells at the lower of its cheapest listing and its average sale price over the last 24h, minus the 5% AH cut. This keeps a sold-out market with only overpriced listings left from inflating the value.
-- Units beyond the item's 24h sales volume per hour are valued at the vendor price. Soulbound items and items without sales are always vendored.
+- Units beyond the item's 24h sales volume per hour are valued at the vendor price. Soulbound items are always vendored.
+- A listed item without sales in the last 24h counts at TSM's regional average sale price, or at its cheapest listing when that is lower, minus the AH cut. Only TSM's sale rate (the share of listings that sell) gets that price and the rest the vendor price, so an item at 491g with a sale rate of 31% counts for about 31% of its price. TSM's daily sales then cap the units per hour, as the 24h volume does for other items. Items that did sell here never use TSM's average, however far it is from today's price. Without TSM's data, or without sales in the region, the item is vendored. The tooltip shows the value as a TSM estimate and the loot table marks it with "~".
 - Every positive drop chance is kept, however small, with four significant digits. Rare drops such as a 0.01% staff stay in `world.json` and in the target search.
 - Shared loot tables (world drops) are stored once in `world.json` and rolled per source with their expected number of rolls.
 - Mob drop rates and coin blend classic-db with what WoW Forever players counted (forever-db): rate = (corpses that held the item + w × classic-db rate) / (corpses looted + w). The classic-db rate counts as w kills: 20, or for a rare item as many kills as it takes to expect three drops (w = 3 / rate, so 3,000 kills for a 0.1% drop). It dominates for mobs with few recorded kills, and the Forever rate takes over as kills add up. On average the blend equals the classic-db rate at any number of kills, so a single lucky drop of a rare item barely moves it, and neither do kills without one. forever-db counts whether a corpse held the item, so a rate is multiplied by the item's average classic-db stack size. Coin per kill blends the same way, with 20 kills.
@@ -150,7 +151,7 @@ The search finds items, mobs and zones. A zone opens in the ranking for the kind
 
 Every ranked zone splits its expected gold per hour in two ways. Both parts add up to the expected total.
 
-- **By source:** coin, vendor and net auction. Auction is what the units sold on the AH bring in after the 5% cut (units sold × net price). Vendor is every other unit at its vendor price, including the units beyond the 24h sales volume, soulbound items and items without sales.
+- **By source:** coin, vendor and net auction. Auction is what the units sold on the AH bring in after the 5% cut (units sold × net price). An item valued with TSM's average counts here with its whole estimate, which includes the vendor price of the share that does not sell. Vendor is every other unit at its vendor price, including the units beyond the daily sales, soulbound items and items without sales here or in TSM's data.
 - **By frequency:** frequent income is coin plus every item that averages at least one unit per hour (1 − 10⁻¹², so float noise from summing weighted loot does not matter). Infrequent income is every item below that.
 
 The frequency of an item is the hourly quantity after weighting loot by spawns and combining its direct and shared drops, before sales caps, rounding and display. It is not the quantity sold. An item's whole value, auction and vendor parts together, counts as one or the other. "Frequent" says only that the average is at least one unit per hour, not that a drop is guaranteed. The hourly average cannot see stack sizes, so a stackable item that averages one unit per hour may arrive in rare large stacks and still count as frequent.
