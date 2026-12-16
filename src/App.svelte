@@ -438,6 +438,21 @@
 
 <footer>
   Prices: <a href="https://auctionhouse.tk.gg/data/" target="_blank" rel="noreferrer">auctionhouse.tk.gg</a> · Averages: Pricing data from <a href="https://tradeskillmaster.com" target="_blank" rel="noreferrer">TradeSkillMaster</a> · Loot: cmangos classic-db blended with <a href="https://github.com/foreverfraddons/forever-db" target="_blank" rel="noreferrer">forever-db</a> kill counts · Catches: <a href="https://azerothangler.com/catch-rates" target="_blank" rel="noreferrer">AzerothAngler</a> (Wowhead) · Spawns: pfQuest, forever-db · AH cut 5% applied, sales capped at 24h volume
+  <details>
+    <summary>About and licenses</summary>
+    <p>
+      Skinner Box is a non-commercial fan project and is not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft and its game content are trademarks and copyrights of Blizzard Entertainment.
+    </p>
+    <p>
+      <a href="https://github.com/wouter-intveld/skinner-box" target="_blank" rel="noreferrer">Source code</a> of the app and of the scripts that build its data, under the GNU General Public License v3.0 or later, without warranty.
+    </p>
+    <p>
+      Loot data is adapted from <a href="https://github.com/cmangos/classic-db" target="_blank" rel="noreferrer">cmangos classic-db</a> (GPL-3.0) and <a href="https://github.com/foreverfraddons/forever-db" target="_blank" rel="noreferrer">forever-db</a> (GPL-3.0). forever-db includes data from Drop Tables contributors, <a href="https://github.com/valcheffnet/DropTables" target="_blank" rel="noreferrer">https://github.com/valcheffnet/DropTables</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>; Data from Efficient Games (<a href="https://efficient.games" target="_blank" rel="noreferrer">https://efficient.games</a>), licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>; and Data from Everloot (<a href="https://everloot.app" target="_blank" rel="noreferrer">https://everloot.app</a>), CC BY-SA 4.0. Its counts are blended with classic-db's rates here.
+    </p>
+    <p>
+      Spawns come from <a href="https://github.com/shagu/pfQuest" target="_blank" rel="noreferrer">pfQuest</a> (MIT, copyright Eric Mauser). Maps and images are loaded from <a href="https://www.wowhead.com/forever" target="_blank" rel="noreferrer">Wowhead</a>.
+    </p>
+  </details>
 </footer>
 
 <style>
@@ -685,6 +700,20 @@
     padding: 1rem 2rem 2rem;
     color: var(--muted);
     font-size: 0.8rem;
+  }
+  footer details {
+    margin-top: 0.5rem;
+    max-width: 80ch;
+  }
+  footer summary {
+    width: fit-content;
+    cursor: pointer;
+  }
+  footer details p {
+    margin-top: 0.5rem;
+  }
+  footer details a {
+    text-decoration: underline;
   }
 
   @media (max-width: 860px) {
