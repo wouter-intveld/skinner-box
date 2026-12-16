@@ -18,6 +18,8 @@ jobs:
     if: github.repository == 'wouter-intveld/skinner-box'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      TMPDIR: /tmp
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -31,13 +33,21 @@ jobs:
           echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
           echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       # Keeps the game data for a week and TradeSkillMaster's files for a day, whatever number of deploys that day has.
-      - uses: actions/cache@v6
+      - id: downloads
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/skinner-box
           key: downloads-${{ steps.date.outputs.week }}-${{ steps.date.outputs.day }}
           restore-keys: downloads-${{ steps.date.outputs.week }}-
-      - run: bun run deploy
+      - run: bun run build
+      - run: bun run build:tsm
+      # Before the upload, so a retry after a failed upload does not download TradeSkillMaster's files again.
+      - if: steps.downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: /tmp/skinner-box
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
+      - run: bun run upload
         env:
-          TMPDIR: /tmp
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

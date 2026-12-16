@@ -11,7 +11,8 @@
     "prebuild": "bun scripts/build-data.ts --if-stale",
     "build": "vite build",
     "build:tsm": "bun scripts/build-tsm.ts",
-    "deploy": "bun run build && bun run build:tsm && bunx wrangler@4.173.1 deploy",
+    "upload": "bunx wrangler@4.173.1 deploy",
+    "deploy": "bun run build && bun run build:tsm && bun run upload",
     "test": "bun test",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json"
