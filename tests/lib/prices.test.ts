@@ -4,6 +4,7 @@ import {
   fetchJson,
   fetchMarkets,
   fetchPrices,
+  freshFor,
   marketGroups,
   toPriceBook,
   type Market,
@@ -22,6 +23,11 @@ const overview: Overview = {
     { id: 3, icon: "c.jpg", o: [null, 0, 2, 100] },
   ],
 };
+
+test("prices count as fresh for 2 minutes while a new snapshot is due, else for 15", () => {
+  const minutes = (age: number) => freshFor(0, age * 60_000) / 60_000;
+  expect([0, 60, 61, 90, 91, 700].map(minutes)).toEqual([15, 15, 2, 2, 15, 15]);
+});
 
 test("reads prices by field name and derives the average sale price", () => {
   const book = toPriceBook(overview);
@@ -442,6 +448,22 @@ describe("fetchJson", () => {
       expect((await prices()).prices.get(1)).toEqual({ ask: 500, vol24: 4, sold24: 450 });
       expect(calls).toBe(1);
       expect(await entries.get(PRICES)!.json()).toEqual(valid);
+    });
+
+    test("cached prices are checked after 2 minutes once a new snapshot is due", async () => {
+      const entries = fakeCaches();
+      const cached = async (snapshotAge: number, fetchedAgo: number) => {
+        const now = Date.now();
+        const body = JSON.stringify({ ...valid, t: now - snapshotAge * MINUTE });
+        entries.set(PRICES, new Response(body, { headers: { "x-fetched-at": String(now - fetchedAgo * MINUTE) } }));
+        network(JSON.stringify(valid));
+        await prices();
+        return calls === 0;
+      };
+      expect(await cached(59, 14)).toBe(true);
+      expect(await cached(70, 1)).toBe(true);
+      expect(await cached(70, 3)).toBe(false);
+      expect(await cached(100, 14)).toBe(true);
     });
 
     describe("all houses", () => {

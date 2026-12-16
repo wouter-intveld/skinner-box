@@ -4,9 +4,19 @@ import type { TsmRegion } from "./tsm";
 
 export const API = "https://auctionhouse.tk.gg/api";
 const CACHE_NAME = "tk-prices";
-/** How long tk.gg prices count as fresh, in the cache and on screen. */
-export const CACHE_MS = 15 * 60 * 1000;
 const FETCHED_AT = "x-fetched-at";
+const MINUTE = 60_000;
+/** How long a tk.gg response counts as fresh in the cache. Prices use `freshFor`, which can be shorter. */
+export const CACHE_MS = 15 * MINUTE;
+
+/**
+ * How long prices count as fresh, in the cache and on screen. tk.gg takes a snapshot every hour, so once the
+ * next one is due they are checked every 2 minutes. When it is half an hour late, tk.gg has skipped it.
+ */
+export function freshFor(snapshot: number, now: number): number {
+  const age = now - snapshot;
+  return age > 60 * MINUTE && age <= 90 * MINUTE ? 2 * MINUTE : CACHE_MS;
+}
 
 export const RULESETS: Record<number, string> = { 1: "PvP", 2: "Normal", 3: "Hardcore", 4: "Roleplay", 5: "RP-PvP" };
 const RULESET_ORDER = [2, 1, 4, 5, 3];
@@ -138,7 +148,7 @@ export function marketGroups(markets: Market[]): MarketGroup[] {
 }
 
 export async function fetchPrices(keys: string[]): Promise<PriceBook> {
-  const overviews = await Promise.all(keys.map((key) => fetchJson(`${API}/m/${key}`, `tk.gg prices for ${key}`, parseOverview)));
+  const overviews = await Promise.all(keys.map((key) => fetchJson(`${API}/m/${key}`, `tk.gg prices for ${key}`, parseOverview, ({ t }) => freshFor(t ?? 0, Date.now()))));
   return toPriceBook(...overviews);
 }
 
@@ -146,23 +156,24 @@ export async function fetchPrices(keys: string[]): Promise<PriceBook> {
 const inFlight = new Map<string, Promise<unknown>>();
 
 /**
- * Fetches a tk.gg response, kept for 15 minutes in the Cache API where the browser offers it.
+ * Fetches a tk.gg response, kept for 15 minutes in the Cache API where the browser offers it, or for the
+ * time `fresh` gives a cached value when that is shorter.
  * The cache only saves requests: when it fails, the response comes from the network.
  * Only bodies that `parse` accepts are cached or served from the cache.
  * A call for a URL that is still loading shares that request, so every URL has one parser.
  */
-export function fetchJson<T>(url: string, what: string, parse: Parse<T>): Promise<T> {
+export function fetchJson<T>(url: string, what: string, parse: Parse<T>, fresh: (value: T) => number = () => CACHE_MS): Promise<T> {
   const pending = inFlight.get(url);
   if (pending) return pending as Promise<T>;
-  const request = loadJson(url, what, parse).finally(() => inFlight.delete(url));
+  const request = loadJson(url, what, parse, fresh).finally(() => inFlight.delete(url));
   inFlight.set(url, request);
   return request;
 }
 
-async function loadJson<T>(url: string, what: string, parse: Parse<T>): Promise<T> {
+async function loadJson<T>(url: string, what: string, parse: Parse<T>, fresh: (value: T) => number): Promise<T> {
   const cache = await openCache();
   if (cache) {
-    const hit = await cachedJson(cache, url, parse);
+    const hit = await cachedJson(cache, url, parse, fresh);
     if (hit !== undefined) return hit;
   }
 
@@ -211,9 +222,10 @@ function fetchedAt(header: string | null): number | undefined {
   return Number.isSafeInteger(at) ? at : undefined;
 }
 
-/** Only a well-formed fetch time in the past and under 15 minutes old counts; anything else is a miss. */
-function isFresh(at: number | undefined, now: number): boolean {
-  return at !== undefined && at <= now && now - at < CACHE_MS;
+/** Only a well-formed fetch time in the past and less than `ms` ago counts; anything else is a miss. */
+function isFresh(at: number | undefined, ms: number): boolean {
+  const now = Date.now();
+  return at !== undefined && at <= now && now - at < ms;
 }
 
 function decode<T>(body: string, parse: Parse<T>, what: string): T {
@@ -231,11 +243,13 @@ function decode<T>(body: string, parse: Parse<T>, what: string): T {
 }
 
 /** A fresh cached body, or undefined to fetch it again. Unreadable entries and entries of the wrong shape are dropped. */
-async function cachedJson<T>(cache: Cache, url: string, parse: Parse<T>): Promise<T | undefined> {
+async function cachedJson<T>(cache: Cache, url: string, parse: Parse<T>, fresh: (value: T) => number): Promise<T | undefined> {
   try {
     const hit = await cache.match(url);
-    if (!hit || !isFresh(fetchedAt(hit.headers.get(FETCHED_AT)), Date.now())) return undefined;
-    return parse(await hit.json());
+    const at = hit && fetchedAt(hit.headers.get(FETCHED_AT));
+    if (!hit || !isFresh(at, CACHE_MS)) return undefined;
+    const value = parse(await hit.json());
+    return isFresh(at, fresh(value)) ? value : undefined;
   } catch (e) {
     console.warn(`Ignoring cached ${url}`, e);
     await cache.delete(url).catch(() => undefined);

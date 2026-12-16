@@ -1,5 +1,5 @@
 import { errorText } from "./errors";
-import { CACHE_MS, fetchMarkets, fetchPrices, marketGroups, resolveHouses, type Market, type PriceBook } from "./prices";
+import { CACHE_MS, fetchMarkets, fetchPrices, freshFor, marketGroups, resolveHouses, type Market, type PriceBook } from "./prices";
 
 /** A price book together with the market it was loaded for and the clock time it arrived. */
 export interface LoadedPrices {
@@ -133,14 +133,14 @@ export class MarketPrices {
   }
 
   /**
-   * Loads the latest market again when the prices on screen are 15 minutes old or older. They stay
+   * Loads the latest market again when the prices on screen are no longer fresh (`freshFor`). They stay
    * on screen while it runs and when it fails. A call while a refresh of the active request runs
    * shares it; a refresh that a newer load superseded is not shared.
    */
   refreshStale(): Promise<void> {
     this.now = this.#clock.now();
     if (this.#refresh?.request === this.#request) return this.#refresh.done;
-    if (!this.loaded || this.#key === undefined || this.now - this.loaded.loadedAt < CACHE_MS) return Promise.resolve();
+    if (!this.loaded || this.#key === undefined || this.now - this.loaded.loadedAt < freshFor(this.loaded.book.snapshot, this.now)) return Promise.resolve();
     const done: Promise<void> = this.load(this.#key, { retry: true }).finally(() => {
       if (this.#refresh?.done === done) this.#refresh = undefined;
     });
@@ -150,8 +150,8 @@ export class MarketPrices {
 
   /**
    * Ticks the clock once a minute. Refreshes stale prices when the page becomes visible, and on a tick
-   * while it stays visible. Ticks wait 15 minutes after the latest request, so a failure is not retried
-   * every minute. Returns the cleanup.
+   * while it stays visible. After a failed request the ticks wait 15 minutes, so an outage is not met
+   * with a request every few minutes. Returns the cleanup.
    */
   listen(doc: EventTarget & { readonly visibilityState: DocumentVisibilityState } = document): () => void {
     const onVisibility = () => {
@@ -160,7 +160,8 @@ export class MarketPrices {
     doc.addEventListener("visibilitychange", onVisibility);
     const onTick = () => {
       this.now = this.#clock.now();
-      if (doc.visibilityState === "visible" && this.now - this.#attemptedAt >= CACHE_MS) void this.refreshStale();
+      const waiting = this.error && this.now - this.#attemptedAt < CACHE_MS;
+      if (doc.visibilityState === "visible" && !waiting) void this.refreshStale();
     };
     const stop = this.#clock.every(onTick, MINUTE);
     return () => {
